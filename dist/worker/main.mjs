@@ -994,17 +994,24 @@ function formatPct(pct) {
 	return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
 }
 /**
-* 构建多个钉选标的槽位；没有钉选时回退到自选列表。
+* 构建底部状态栏：仅显示实际钉选的标的；若尚未钉选则回退到自选列表。
 * 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字。
 */
 function buildStatusBars(watchlist, pinnedIds, quotes, settings, cursorIndex) {
 	const candidates = watchlist.filter((item) => item.market !== "INDEX" && item.market !== "COMMODITY");
 	const pinnedCandidates = pinnedIds.map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
-	const slots = [...pinnedCandidates, ...candidates.filter((item) => !pinnedCandidates.some((pinned) => pinned.id === item.id))].slice(0, 3);
+	const slots = (pinnedCandidates.length > 0 ? pinnedCandidates : candidates).slice(0, 3);
 	if (slots.length === 0) return { items: [{
 		id: "finpulse-slot-1",
 		text: settings.stealthMode ? "metrics: idle" : "FinPulse · 暂无自选",
 		tooltip: "打开 FinPulse 面板添加自选标的",
+		tone: "neutral",
+		visible: true
+	}] };
+	if (pinnedCandidates.length === 0) return { items: [{
+		id: "finpulse-slot-1",
+		text: settings.stealthMode ? "metrics: unpinned" : "FinPulse · 未钉选标的",
+		tooltip: "在 FinPulse 面板中点击图钉，将标的显示到底部状态栏",
 		tone: "neutral",
 		visible: true
 	}] };

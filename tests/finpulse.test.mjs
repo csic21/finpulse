@@ -139,7 +139,7 @@ test('底部状态栏生成多个钉选槽位与悬停 Tooltip', () => {
   const bars = buildStatusBars(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, settings, 0)
   assert.equal(bars.items.length, 1)
   assert.match(bars.items[0].text, /贵州茅台 1528\.5 \+1\.42%/)
-  assert.match(bars.items[0].text, /宁德时代/)
+  assert.doesNotMatch(bars.items[0].text, /宁德时代/)
 
   // 验证低调模式：中性色、无中文、无箭头
   const stealthSettings = { ...settings, stealthMode: true }
@@ -203,7 +203,7 @@ test('状态栏遵守 Orca 的文本与 Tooltip 长度上限', () => {
 
   const primary = buildStatusBars(
     DEFAULT_WATCHLIST,
-    DEFAULT_WATCHLIST.map((item) => item.id),
+    DEFAULT_WATCHLIST.slice(0, 3).map((item) => item.id),
     quotes,
     settings,
     0
@@ -216,6 +216,7 @@ test('状态栏遵守 Orca 的文本与 Tooltip 长度上限', () => {
   assert.match(primary.items[0].text, /贵州茅台/)
   assert.match(primary.items[0].text, /宁德时代/)
   assert.match(primary.items[0].text, /腾讯控股/)
+  assert.doesNotMatch(primary.items[0].text, /英伟达/)
 })
 
 test('搜索解析支持拼音联想与交易所前缀代码', async () => {
@@ -292,4 +293,5 @@ test('底部多槽位排除大盘与金油，ETF 仍可钉选', async () => {
   )
   assert.equal(bars.items.length, 1)
   assert.match(bars.items[0].text, /科创半导体ETF华夏/)
+  assert.doesNotMatch(bars.items[0].text, /贵州茅台/)
 })
