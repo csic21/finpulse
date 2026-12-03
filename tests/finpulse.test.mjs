@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { DEFAULT_WATCHLIST, parseUserSymbol } from '../src/shared/catalog.ts'
+import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
+import { normalizeSettings } from '../src/shared/settings.ts'
+import {
+  MAX_STATUS_BAR_TEXT_LENGTH,
+  MAX_STATUS_BAR_TOOLTIP_LENGTH,
+  buildMacroStatusBar,
+  buildPrimaryStatusBar,
+} from '../src/worker/statusBar.ts'
+
+test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指数', () => {
+  const cn = parseUserSymbol('600519')
+  assert.equal(cn?.id, 'CN:sh600519')
+  assert.equal(cn?.market, 'CN')
+
+  const cnSz = parseUserSymbol('000858')
+  assert.equal(cnSz?.id, 'CN:sz000858')
+  assert.equal(cnSz?.eastmoneySecId, '0.000858')
+
+  const hk = parseUserSymbol('09988')
+  assert.equal(hk?.id, 'HK:09988')
+  assert.equal(hk?.yahooSymbol, '9988.HK')
+
+  const us = parseUserSymbol('msft')
+  assert.equal(us?.id, 'US:MSFT')
+  assert.equal(us?.market, 'US')
+
+  const gold = parseUserSymbol('GC=F')
+  assert.equal(gold?.id, 'COMMODITY:GC=F')
+  assert.equal(gold?.market, 'COMMODITY')
+
+  const oil = parseUserSymbol('BZ=F')
+  assert.equal(oil?.id, 'COMMODITY:BZ=F')
+
+  const spx = parseUserSymbol('^GSPC')
+  assert.equal(spx?.id, 'IDX:^GSPC')
+})
+
+test('MA / MACD / KDJ 技术指标与趋势摘要计算正确', () => {
+  const closes = Array.from({ length: 80 }, (_, i) => 100 + i * 0.8)
+  const sma5 = calculateSMA(closes, 5)
+  assert.equal(sma5[3], null)
+  assert.equal(sma5[4], 101.6)
+
+  const macd = calculateMACD(closes)
+  assert.equal(macd.length, 80)
+  assert.ok(macd[79].dif > 0)
+
+  const bars = closes.map((c, i) => ({
+    timestamp: 1_700_000_000_000 + i * 86_400_000,
+    open: c - 0.5,
+    high: c + 1,
+    low: c - 1,
+    close: c,
+    volume: 10000,
+  }))
+
+  const kdj = calculateKDJ(bars)
+  assert.equal(kdj.length, 80)
+  assert.ok(kdj[79].k > 50)
+
+  const summary = summarizeIndicators(bars)
+  assert.equal(summary.trendLabel, '均线多头排列')
+  assert.ok(summary.ma5 && summary.ma10 && summary.ma20 && summary.ma60)
+})
+
+test('底部状态栏生成主槽位、金油副槽位与悬停 Tooltip', () => {
+  const quotes = {
+    'CN:sh600519': {
+      id: 'CN:sh600519',
+      code: '600519',
+      name: '贵州茅台',
+      market: 'CN',
+      price: 1528.5,
+      prevClose: 1507.1,
+      change: 21.4,
+      changePercent: 1.42,
+      open: 1510,
+      high: 1532,
+      low: 1505,
+      volume: 100000,
+      currency: 'CNY',
+      marketState: 'OPEN',
+      updatedAt: Date.now(),
+      source: 'tencent',
+    },
+    'COMMODITY:GC=F': {
+      id: 'COMMODITY:GC=F',
+      code: 'XAU/GC',
+      name: 'COMEX黄金',
+      market: 'COMMODITY',
+      price: 2664.2,
+      prevClose: 2643.5,
+      change: 20.7,
+      changePercent: 0.78,
+      open: 2645,
+      high: 2670,
+      low: 2640,
+      volume: 50000,
+      currency: 'USD',
+      marketState: 'OPEN',
+      updatedAt: Date.now(),
+      source: 'yahoo',
+    },
+    'COMMODITY:CL=F': {
+      id: 'COMMODITY:CL=F',
+      code: 'WTI',
+      name: 'WTI原油',
+      market: 'COMMODITY',
+      price: 69.45,
+      prevClose: 70.24,
+      change: -0.79,
+      changePercent: -1.12,
+      open: 70.1,
+      high: 70.4,
+      low: 69.1,
+      volume: 80000,
+      currency: 'USD',
+      marketState: 'OPEN',
+      updatedAt: Date.now(),
+      source: 'yahoo',
+    },
+  }
+
+  const settings = {
+    refreshIntervalSec: 5,
+    colorScheme: 'cn',
+    statusBarMode: 'pinned',
+    showMacroBar: true,
+    stealthMode: false,
+  }
+
+  const primary = buildPrimaryStatusBar(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, settings, 0)
+  assert.match(primary.text, /贵州茅台 1528\.5 ▲\+1\.42%/)
+  assert.match(primary.tooltip, /📌 贵州茅台/)
+
+  const macro = buildMacroStatusBar(quotes, settings)
+  assert.equal(macro.visible, true)
+  assert.match(macro.text, /金 2664\.2 \+0\.78%/)
+  assert.match(macro.text, /油 69\.45 -1\.12%/)
+
+  // 验证低调模式：中性色、无中文、无箭头
+  const stealthSettings = { ...settings, stealthMode: true }
+  const stealthPrimary = buildPrimaryStatusBar(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, stealthSettings, 0)
+  assert.equal(stealthPrimary.tone, 'neutral')
+  assert.equal(stealthPrimary.text, '600519 1528.5 +1.42%')
+
+  const stealthMacro = buildMacroStatusBar(quotes, stealthSettings)
+  assert.match(stealthMacro.text, /GC 2664\.2 \+0\.78%/)
+  assert.match(stealthMacro.text, /CL 69\.45 -1\.12%/)
+})
+
+test('设置值会校验并归一化到插件支持的范围', () => {
+  const settings = normalizeSettings({
+    refreshIntervalSec: 120,
+    colorScheme: 'global',
+    statusBarMode: 'rotate',
+    showMacroBar: false,
+    stealthMode: true,
+  })
+  assert.deepEqual(settings, {
+    refreshIntervalSec: 60,
+    colorScheme: 'global',
+    statusBarMode: 'rotate',
+    showMacroBar: false,
+    stealthMode: true,
+  })
+
+  assert.equal(normalizeSettings({ refreshIntervalSec: 1 }).refreshIntervalSec, 3)
+  assert.equal(normalizeSettings({ colorScheme: 'invalid' }).colorScheme, 'cn')
+})
+
+test('状态栏遵守 Orca 的文本与 Tooltip 长度上限', () => {
+  const quotes = {}
+  for (const item of DEFAULT_WATCHLIST) {
+    quotes[item.id] = {
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      market: item.market,
+      price: 1234.56,
+      prevClose: 1200,
+      change: 34.56,
+      changePercent: 2.88,
+      open: 1210,
+      high: 1240,
+      low: 1190,
+      volume: 100000,
+      currency: item.currency,
+      marketState: 'OPEN',
+      updatedAt: Date.now(),
+      source: 'tencent',
+    }
+  }
+  const settings = {
+    refreshIntervalSec: 5,
+    colorScheme: 'cn',
+    statusBarMode: 'pinned',
+    showMacroBar: true,
+    stealthMode: false,
+  }
+
+  const primary = buildPrimaryStatusBar(
+    DEFAULT_WATCHLIST,
+    DEFAULT_WATCHLIST.map((item) => item.id),
+    quotes,
+    settings,
+    0
+  )
+  assert.ok(Array.from(primary.text).length <= MAX_STATUS_BAR_TEXT_LENGTH)
+  assert.ok(Array.from(primary.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
+  assert.match(primary.tooltip, /贵州茅台/)
+  const longWatchlist = Array.from({ length: 30 }, (_, index) => ({
+    ...DEFAULT_WATCHLIST[index % DEFAULT_WATCHLIST.length],
+    id: `US:T${index}`,
+    code: `T${index}`,
+    name: `Long Instrument Name ${index}`,
+    yahooSymbol: `T${index}`,
+  }))
+  const longQuotes = Object.fromEntries(
+    longWatchlist.map((item) => [item.id, { ...quotes[DEFAULT_WATCHLIST[0].id], id: item.id, code: item.code, name: item.name }])
+  )
+  const longPrimary = buildPrimaryStatusBar(longWatchlist, [], longQuotes, settings, 0)
+  assert.ok(Array.from(longPrimary.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
+  assert.match(longPrimary.tooltip, /…另有/)
+})

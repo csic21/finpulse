@@ -1,0 +1,195 @@
+import type { Instrument, KlineBar, KlineInterval } from '../../shared/types.ts'
+
+const FETCH_TIMEOUT_MS = 10000
+const USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+
+interface CacheEntry {
+  expiresAt: number
+  bars: KlineBar[]
+  source: 'eastmoney' | 'yahoo'
+}
+
+const klineCache = new Map<string, CacheEntry>()
+
+function getCacheTtlMs(interval: KlineInterval): number {
+  if (interval === '5m') return 15_000
+  if (interval === '15m') return 30_000
+  if (interval === '60m') return 60_000
+  return 180_000
+}
+
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  try {
+    return await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': USER_AGENT },
+    })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const EASTMONEY_KLT: Record<KlineInterval, number> = {
+  '5m': 5,
+  '15m': 15,
+  '60m': 60,
+  '1d': 101,
+  '1wk': 102,
+  '1mo': 103,
+}
+
+const YAHOO_RANGE: Record<KlineInterval, string> = {
+  '5m': '5d',
+  '15m': '1mo',
+  '60m': '3mo',
+  '1d': '1y',
+  '1wk': '5y',
+  '1mo': '10y',
+}
+
+/** 东方财富 A 股历史 K 线（前复权，精准支持分钟/日/周/月） */
+async function fetchEastmoneyKline(
+  inst: Instrument,
+  interval: KlineInterval
+): Promise<KlineBar[]> {
+  if (!inst.eastmoneySecId) return []
+  const klt = EASTMONEY_KLT[interval]
+  const url =
+    `https://push2his.eastmoney.com/api/qt/stock/kline/get` +
+    `?secid=${encodeURIComponent(inst.eastmoneySecId)}` +
+    `&fields1=f1,f2,f3,f4,f5,f6` +
+    `&fields2=f51,f52,f53,f54,f55,f56,f57,f58` +
+    `&klt=${klt}&fqt=1&end=20500101&lmt=260`
+
+  const res = await fetchWithTimeout(url)
+  if (!res.ok) throw new Error(`Eastmoney kline HTTP ${res.status}`)
+
+  const json = (await res.json()) as {
+    data?: { klines?: string[] }
+  }
+  const lines = json?.data?.klines
+  if (!Array.isArray(lines) || lines.length === 0) return []
+
+  const bars: KlineBar[] = []
+  for (const row of lines) {
+    const parts = row.split(',')
+    if (parts.length < 6) continue
+    const dateStr = parts[0]
+    const iso = dateStr.includes(' ')
+      ? `${dateStr.replace(' ', 'T')}:00+08:00`
+      : `${dateStr}T00:00:00+08:00`
+    const timestamp = Date.parse(iso)
+    const open = Number.parseFloat(parts[1])
+    const close = Number.parseFloat(parts[2])
+    const high = Number.parseFloat(parts[3])
+    const low = Number.parseFloat(parts[4])
+    const volume = Number.parseFloat(parts[5])
+    if (!Number.isFinite(timestamp) || !Number.isFinite(close)) continue
+    bars.push({ timestamp, open, high, low, close, volume: Number.isFinite(volume) ? volume : 0 })
+  }
+  return bars
+}
+
+/** Yahoo Finance 历史 K 线（港股 / 美股 / 全球指数 / 黄金原油通用） */
+async function fetchYahooKline(
+  inst: Instrument,
+  interval: KlineInterval
+): Promise<KlineBar[]> {
+  const range = YAHOO_RANGE[interval]
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+    inst.yahooSymbol
+  )}?range=${range}&interval=${interval}`
+
+  const res = await fetchWithTimeout(url)
+  if (!res.ok) throw new Error(`Yahoo kline HTTP ${res.status}`)
+
+  const json = (await res.json()) as {
+    chart?: {
+      result?: Array<{
+        timestamp?: number[]
+        indicators?: {
+          quote?: Array<{
+            open?: Array<number | null>
+            high?: Array<number | null>
+            low?: Array<number | null>
+            close?: Array<number | null>
+            volume?: Array<number | null>
+          }>
+        }
+      }>
+    }
+  }
+
+  const result = json?.chart?.result?.[0]
+  const timestamps = result?.timestamp
+  const quote = result?.indicators?.quote?.[0]
+  if (!timestamps || !quote) return []
+
+  const bars: KlineBar[] = []
+  for (let i = 0; i < timestamps.length; i++) {
+    const close = quote.close?.[i]
+    const open = quote.open?.[i]
+    const high = quote.high?.[i]
+    const low = quote.low?.[i]
+    const volume = quote.volume?.[i] ?? 0
+    if (
+      typeof close !== 'number' ||
+      typeof open !== 'number' ||
+      typeof high !== 'number' ||
+      typeof low !== 'number'
+    ) {
+      continue
+    }
+    bars.push({
+      timestamp: timestamps[i] * 1000,
+      open: Number(open.toFixed(4)),
+      high: Number(high.toFixed(4)),
+      low: Number(low.toFixed(4)),
+      close: Number(close.toFixed(4)),
+      volume: typeof volume === 'number' ? volume : 0,
+    })
+  }
+  return bars
+}
+
+export async function fetchKlineBars(
+  inst: Instrument,
+  interval: KlineInterval,
+  forceRefresh = false
+): Promise<{ bars: KlineBar[]; source: 'eastmoney' | 'yahoo' }> {
+  const cacheKey = `${inst.id}::${interval}`
+  const cached = klineCache.get(cacheKey)
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    return { bars: cached.bars, source: cached.source }
+  }
+
+  let bars: KlineBar[] = []
+  let source: 'eastmoney' | 'yahoo' = 'yahoo'
+
+  if (inst.eastmoneySecId) {
+    try {
+      bars = await fetchEastmoneyKline(inst, interval)
+      if (bars.length > 0) source = 'eastmoney'
+    } catch {
+      // 回退到 Yahoo Finance
+    }
+  }
+
+  if (bars.length === 0) {
+    bars = await fetchYahooKline(inst, interval)
+    source = 'yahoo'
+  }
+
+  if (bars.length > 0) {
+    klineCache.set(cacheKey, {
+      bars,
+      source,
+      expiresAt: Date.now() + getCacheTtlMs(interval),
+    })
+  }
+
+  return { bars, source }
+}

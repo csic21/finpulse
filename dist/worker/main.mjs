@@ -1,0 +1,1115 @@
+// src/shared/catalog.ts
+/** 预置全球大盘指数与黄金原油等大宗商品 */
+const GLOBAL_INSTRUMENTS = [
+	{
+		id: "CN:sh000001",
+		code: "000001",
+		name: "上证指数",
+		market: "INDEX",
+		tencentSymbol: "sh000001",
+		eastmoneySecId: "1.000001",
+		yahooSymbol: "000001.SS",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:sz399006",
+		code: "399006",
+		name: "创业板指",
+		market: "INDEX",
+		tencentSymbol: "sz399006",
+		eastmoneySecId: "0.399006",
+		yahooSymbol: "399006.SZ",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "IDX:^HSI",
+		code: "HSI",
+		name: "恒生指数",
+		market: "INDEX",
+		tencentSymbol: "hkHSI",
+		yahooSymbol: "^HSI",
+		currency: "HKD",
+		region: "APAC"
+	},
+	{
+		id: "IDX:^N225",
+		code: "N225",
+		name: "日经225",
+		market: "INDEX",
+		yahooSymbol: "^N225",
+		currency: "JPY",
+		region: "APAC"
+	},
+	{
+		id: "IDX:^KS11",
+		code: "KOSPI",
+		name: "韩国KOSPI",
+		market: "INDEX",
+		yahooSymbol: "^KS11",
+		currency: "KRW",
+		region: "APAC"
+	},
+	{
+		id: "IDX:^GSPC",
+		code: "SPX",
+		name: "标普500",
+		market: "INDEX",
+		yahooSymbol: "^GSPC",
+		currency: "USD",
+		region: "AMERICAS"
+	},
+	{
+		id: "IDX:^IXIC",
+		code: "IXIC",
+		name: "纳斯达克",
+		market: "INDEX",
+		yahooSymbol: "^IXIC",
+		currency: "USD",
+		region: "AMERICAS"
+	},
+	{
+		id: "IDX:^DJI",
+		code: "DJI",
+		name: "道琼斯",
+		market: "INDEX",
+		yahooSymbol: "^DJI",
+		currency: "USD",
+		region: "AMERICAS"
+	},
+	{
+		id: "IDX:^GDAXI",
+		code: "DAX",
+		name: "德国DAX",
+		market: "INDEX",
+		yahooSymbol: "^GDAXI",
+		currency: "EUR",
+		region: "EUROPE"
+	},
+	{
+		id: "IDX:^FTSE",
+		code: "FTSE",
+		name: "富时100",
+		market: "INDEX",
+		yahooSymbol: "^FTSE",
+		currency: "GBP",
+		region: "EUROPE"
+	},
+	{
+		id: "COMMODITY:GC=F",
+		code: "XAU/GC",
+		name: "COMEX黄金",
+		market: "COMMODITY",
+		yahooSymbol: "GC=F",
+		currency: "USD",
+		region: "COMMODITY"
+	},
+	{
+		id: "COMMODITY:CL=F",
+		code: "WTI",
+		name: "WTI原油",
+		market: "COMMODITY",
+		yahooSymbol: "CL=F",
+		currency: "USD",
+		region: "COMMODITY"
+	},
+	{
+		id: "COMMODITY:BZ=F",
+		code: "BRENT",
+		name: "布伦特原油",
+		market: "COMMODITY",
+		yahooSymbol: "BZ=F",
+		currency: "USD",
+		region: "COMMODITY"
+	},
+	{
+		id: "COMMODITY:SI=F",
+		code: "SILVER",
+		name: "COMEX白银",
+		market: "COMMODITY",
+		yahooSymbol: "SI=F",
+		currency: "USD",
+		region: "COMMODITY"
+	},
+	{
+		id: "IDX:^VIX",
+		code: "VIX",
+		name: "恐慌指数VIX",
+		market: "INDEX",
+		yahooSymbol: "^VIX",
+		currency: "USD",
+		region: "MACRO"
+	},
+	{
+		id: "IDX:DX-Y.NYB",
+		code: "DXY",
+		name: "美元指数",
+		market: "INDEX",
+		yahooSymbol: "DX-Y.NYB",
+		currency: "USD",
+		region: "MACRO"
+	}
+];
+/** 默认自选股（涵盖 A股 / 港股 / 美股 / 黄金 / 原油） */
+const DEFAULT_WATCHLIST = [
+	{
+		id: "CN:sh600519",
+		code: "600519",
+		name: "贵州茅台",
+		market: "CN",
+		tencentSymbol: "sh600519",
+		eastmoneySecId: "1.600519",
+		yahooSymbol: "600519.SS",
+		currency: "CNY"
+	},
+	{
+		id: "CN:sz300750",
+		code: "300750",
+		name: "宁德时代",
+		market: "CN",
+		tencentSymbol: "sz300750",
+		eastmoneySecId: "0.300750",
+		yahooSymbol: "300750.SZ",
+		currency: "CNY"
+	},
+	{
+		id: "HK:00700",
+		code: "00700",
+		name: "腾讯控股",
+		market: "HK",
+		tencentSymbol: "hk00700",
+		yahooSymbol: "0700.HK",
+		currency: "HKD"
+	},
+	{
+		id: "US:NVDA",
+		code: "NVDA",
+		name: "英伟达",
+		market: "US",
+		yahooSymbol: "NVDA",
+		currency: "USD"
+	},
+	{
+		id: "US:AAPL",
+		code: "AAPL",
+		name: "苹果",
+		market: "US",
+		yahooSymbol: "AAPL",
+		currency: "USD"
+	},
+	GLOBAL_INSTRUMENTS.find((item) => item.id === "COMMODITY:GC=F"),
+	GLOBAL_INSTRUMENTS.find((item) => item.id === "COMMODITY:CL=F")
+];
+/**
+* 将用户输入的快捷代码解析为标准化 Instrument。
+* 支持示例：
+* - A股: 600519, sh600519, 000001, sz300750
+* - 港股: 00700, 0700.HK, hk09988
+* - 美股: AAPL, NVDA, TSLA
+* - 黄金/原油/指数: GC=F, CL=F, BZ=F, ^GSPC, ^IXIC
+*/
+function parseUserSymbol(rawInput, customName) {
+	const input = rawInput.trim();
+	if (!input) return null;
+	const upper = input.toUpperCase();
+	const lower = input.toLowerCase();
+	const builtIn = [...GLOBAL_INSTRUMENTS, ...DEFAULT_WATCHLIST].find((item) => item.id.toUpperCase() === upper || item.code.toUpperCase() === upper || item.yahooSymbol.toUpperCase() === upper || item.name === input);
+	if (builtIn) return builtIn;
+	const cnMatch = lower.match(/^(sh|sz|bj)?(\d{6})$/);
+	if (cnMatch) {
+		const code = cnMatch[2];
+		const prefix = cnMatch[1] || (code.startsWith("6") ? "sh" : code.startsWith("8") || code.startsWith("4") ? "bj" : "sz");
+		const yahooSuffix = prefix === "sh" ? ".SS" : ".SZ";
+		const emMarket = prefix === "sh" ? "1" : "0";
+		return {
+			id: `CN:${prefix}${code}`,
+			code,
+			name: customName?.trim() || `${prefix.toUpperCase()}${code}`,
+			market: "CN",
+			tencentSymbol: `${prefix}${code}`,
+			eastmoneySecId: `${emMarket}.${code}`,
+			yahooSymbol: `${code}${yahooSuffix}`,
+			currency: "CNY"
+		};
+	}
+	const hkMatch = upper.match(/^(?:HK)?(\d{4,5})(?:\.HK)?$/);
+	if (hkMatch) {
+		const padded5 = hkMatch[1].padStart(5, "0");
+		const yahoo4 = padded5.replace(/^0/, "");
+		return {
+			id: `HK:${padded5}`,
+			code: padded5,
+			name: customName?.trim() || `HK:${padded5}`,
+			market: "HK",
+			tencentSymbol: `hk${padded5}`,
+			yahooSymbol: `${yahoo4}.HK`,
+			currency: "HKD"
+		};
+	}
+	if (upper.endsWith("=F") || upper.endsWith("=X")) return {
+		id: `COMMODITY:${upper}`,
+		code: upper.replace(/=[FX]$/, ""),
+		name: customName?.trim() || upper,
+		market: "COMMODITY",
+		yahooSymbol: upper,
+		currency: "USD",
+		region: "COMMODITY"
+	};
+	if (upper.startsWith("^")) return {
+		id: `IDX:${upper}`,
+		code: upper.slice(1),
+		name: customName?.trim() || upper,
+		market: "INDEX",
+		yahooSymbol: upper,
+		currency: "USD"
+	};
+	if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) return {
+		id: `US:${upper}`,
+		code: upper,
+		name: customName?.trim() || upper,
+		market: "US",
+		yahooSymbol: upper,
+		currency: "USD"
+	};
+	return null;
+}
+// src/shared/indicators.ts
+function calculateSMA(values, period) {
+	const result = new Array(values.length).fill(null);
+	if (period <= 0 || values.length < period) return result;
+	let rollingSum = 0;
+	for (let i = 0; i < values.length; i++) {
+		rollingSum += values[i];
+		if (i >= period) rollingSum -= values[i - period];
+		if (i >= period - 1) result[i] = Number((rollingSum / period).toFixed(4));
+	}
+	return result;
+}
+function calculateEMA(values, period) {
+	if (values.length === 0) return [];
+	const k = 2 / (period + 1);
+	const result = [values[0]];
+	for (let i = 1; i < values.length; i++) result.push(values[i] * k + result[i - 1] * (1 - k));
+	return result;
+}
+/** 标准 MACD(12, 26, 9)，柱状图采用国内常见 2 * (DIF - DEA) */
+function calculateMACD(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+	if (closes.length === 0) return [];
+	const emaFast = calculateEMA(closes, fastPeriod);
+	const emaSlow = calculateEMA(closes, slowPeriod);
+	const difSeries = closes.map((_, i) => emaFast[i] - emaSlow[i]);
+	const deaSeries = calculateEMA(difSeries, signalPeriod);
+	return closes.map((_, i) => {
+		const dif = difSeries[i];
+		const dea = deaSeries[i];
+		return {
+			dif: Number(dif.toFixed(4)),
+			dea: Number(dea.toFixed(4)),
+			hist: Number((2 * (dif - dea)).toFixed(4))
+		};
+	});
+}
+/** 标准 KDJ(9, 3, 3) */
+function calculateKDJ(bars, period = 9, kSmooth = 3, dSmooth = 3) {
+	if (bars.length === 0) return [];
+	const result = [];
+	let prevK = 50;
+	let prevD = 50;
+	for (let i = 0; i < bars.length; i++) {
+		const start = Math.max(0, i - period + 1);
+		let lowN = Infinity;
+		let highN = -Infinity;
+		for (let j = start; j <= i; j++) {
+			if (bars[j].low < lowN) lowN = bars[j].low;
+			if (bars[j].high > highN) highN = bars[j].high;
+		}
+		const close = bars[i].close;
+		const rsv = highN === lowN ? 50 : (close - lowN) / (highN - lowN) * 100;
+		const k = ((kSmooth - 1) * prevK + rsv) / kSmooth;
+		const d = ((dSmooth - 1) * prevD + k) / dSmooth;
+		const j = 3 * k - 2 * d;
+		prevK = k;
+		prevD = d;
+		result.push({
+			k: Number(k.toFixed(2)),
+			d: Number(d.toFixed(2)),
+			j: Number(j.toFixed(2))
+		});
+	}
+	return result;
+}
+/** 汇总最新一根 K 线的均线、MACD、KDJ 数值及交易信号标签 */
+function summarizeIndicators(bars) {
+	if (bars.length === 0) return {
+		ma5: null,
+		ma10: null,
+		ma20: null,
+		ma60: null,
+		macd: null,
+		kdj: null,
+		trendLabel: "暂无数据"
+	};
+	const closes = bars.map((b) => b.close);
+	const lastIdx = bars.length - 1;
+	const prevIdx = Math.max(0, lastIdx - 1);
+	const ma5 = calculateSMA(closes, 5)[lastIdx];
+	const ma10 = calculateSMA(closes, 10)[lastIdx];
+	const ma20 = calculateSMA(closes, 20)[lastIdx];
+	const ma60 = calculateSMA(closes, 60)[lastIdx];
+	const macdSeries = calculateMACD(closes);
+	const currMacd = macdSeries[lastIdx];
+	const prevMacd = macdSeries[prevIdx];
+	let macdSignal = "NEUTRAL";
+	if (bars.length >= 2) {
+		if (prevMacd.dif <= prevMacd.dea && currMacd.dif > currMacd.dea) macdSignal = "GOLDEN_CROSS";
+		else if (prevMacd.dif >= prevMacd.dea && currMacd.dif < currMacd.dea) macdSignal = "DEAD_CROSS";
+		else if (currMacd.dif > currMacd.dea && currMacd.hist > 0) macdSignal = "BULLISH";
+		else if (currMacd.dif < currMacd.dea && currMacd.hist < 0) macdSignal = "BEARISH";
+	}
+	const kdjSeries = calculateKDJ(bars);
+	const currKdj = kdjSeries[lastIdx];
+	const prevKdj = kdjSeries[prevIdx];
+	let kdjSignal = "NEUTRAL";
+	if (bars.length >= 2) {
+		if (prevKdj.k <= prevKdj.d && currKdj.k > currKdj.d) kdjSignal = "GOLDEN_CROSS";
+		else if (prevKdj.k >= prevKdj.d && currKdj.k < currKdj.d) kdjSignal = "DEAD_CROSS";
+		else if (currKdj.j >= 80 && currKdj.k >= 80) kdjSignal = "OVERBOUGHT";
+		else if (currKdj.j <= 20 && currKdj.k <= 20) kdjSignal = "OVERSOLD";
+	}
+	let trendLabel = "震荡整理";
+	if (ma5 !== null && ma10 !== null && ma20 !== null) {
+		if (ma5 > ma10 && ma10 > ma20) trendLabel = "均线多头排列";
+		else if (ma5 < ma10 && ma10 < ma20) trendLabel = "均线空头排列";
+	}
+	return {
+		ma5,
+		ma10,
+		ma20,
+		ma60,
+		macd: {
+			...currMacd,
+			signal: macdSignal
+		},
+		kdj: {
+			...currKdj,
+			signal: kdjSignal
+		},
+		trendLabel
+	};
+}
+// src/shared/settings.ts
+const DEFAULT_SETTINGS = {
+	refreshIntervalSec: 5,
+	colorScheme: "cn",
+	statusBarMode: "pinned",
+	showMacroBar: true,
+	stealthMode: false
+};
+function normalizeSettings(raw) {
+	const interval = Number(raw.refreshIntervalSec);
+	return {
+		refreshIntervalSec: Number.isFinite(interval) ? Math.max(3, Math.min(60, interval)) : DEFAULT_SETTINGS.refreshIntervalSec,
+		colorScheme: raw.colorScheme === "global" ? "global" : "cn",
+		statusBarMode: raw.statusBarMode === "rotate" ? "rotate" : "pinned",
+		showMacroBar: typeof raw.showMacroBar === "boolean" ? raw.showMacroBar : DEFAULT_SETTINGS.showMacroBar,
+		stealthMode: typeof raw.stealthMode === "boolean" ? raw.stealthMode : DEFAULT_SETTINGS.stealthMode
+	};
+}
+// src/worker/providers/klines.ts
+const FETCH_TIMEOUT_MS$1 = 1e4;
+const USER_AGENT$1 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const klineCache = /* @__PURE__ */ new Map();
+function getCacheTtlMs(interval) {
+	if (interval === "5m") return 15e3;
+	if (interval === "15m") return 3e4;
+	if (interval === "60m") return 6e4;
+	return 18e4;
+}
+async function fetchWithTimeout$1(url) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$1);
+	try {
+		return await fetch(url, {
+			signal: controller.signal,
+			headers: { "User-Agent": USER_AGENT$1 }
+		});
+	} finally {
+		clearTimeout(timer);
+	}
+}
+const EASTMONEY_KLT = {
+	"5m": 5,
+	"15m": 15,
+	"60m": 60,
+	"1d": 101,
+	"1wk": 102,
+	"1mo": 103
+};
+const YAHOO_RANGE = {
+	"5m": "5d",
+	"15m": "1mo",
+	"60m": "3mo",
+	"1d": "1y",
+	"1wk": "5y",
+	"1mo": "10y"
+};
+/** 东方财富 A 股历史 K 线（前复权，精准支持分钟/日/周/月） */
+async function fetchEastmoneyKline(inst, interval) {
+	if (!inst.eastmoneySecId) return [];
+	const klt = EASTMONEY_KLT[interval];
+	const res = await fetchWithTimeout$1(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${encodeURIComponent(inst.eastmoneySecId)}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=${klt}&fqt=1&end=20500101&lmt=260`);
+	if (!res.ok) throw new Error(`Eastmoney kline HTTP ${res.status}`);
+	const lines = (await res.json())?.data?.klines;
+	if (!Array.isArray(lines) || lines.length === 0) return [];
+	const bars = [];
+	for (const row of lines) {
+		const parts = row.split(",");
+		if (parts.length < 6) continue;
+		const dateStr = parts[0];
+		const iso = dateStr.includes(" ") ? `${dateStr.replace(" ", "T")}:00+08:00` : `${dateStr}T00:00:00+08:00`;
+		const timestamp = Date.parse(iso);
+		const open = Number.parseFloat(parts[1]);
+		const close = Number.parseFloat(parts[2]);
+		const high = Number.parseFloat(parts[3]);
+		const low = Number.parseFloat(parts[4]);
+		const volume = Number.parseFloat(parts[5]);
+		if (!Number.isFinite(timestamp) || !Number.isFinite(close)) continue;
+		bars.push({
+			timestamp,
+			open,
+			high,
+			low,
+			close,
+			volume: Number.isFinite(volume) ? volume : 0
+		});
+	}
+	return bars;
+}
+/** Yahoo Finance 历史 K 线（港股 / 美股 / 全球指数 / 黄金原油通用） */
+async function fetchYahooKline(inst, interval) {
+	const range = YAHOO_RANGE[interval];
+	const res = await fetchWithTimeout$1(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?range=${range}&interval=${interval}`);
+	if (!res.ok) throw new Error(`Yahoo kline HTTP ${res.status}`);
+	const result = (await res.json())?.chart?.result?.[0];
+	const timestamps = result?.timestamp;
+	const quote = result?.indicators?.quote?.[0];
+	if (!timestamps || !quote) return [];
+	const bars = [];
+	for (let i = 0; i < timestamps.length; i++) {
+		const close = quote.close?.[i];
+		const open = quote.open?.[i];
+		const high = quote.high?.[i];
+		const low = quote.low?.[i];
+		const volume = quote.volume?.[i] ?? 0;
+		if (typeof close !== "number" || typeof open !== "number" || typeof high !== "number" || typeof low !== "number") continue;
+		bars.push({
+			timestamp: timestamps[i] * 1e3,
+			open: Number(open.toFixed(4)),
+			high: Number(high.toFixed(4)),
+			low: Number(low.toFixed(4)),
+			close: Number(close.toFixed(4)),
+			volume: typeof volume === "number" ? volume : 0
+		});
+	}
+	return bars;
+}
+async function fetchKlineBars(inst, interval, forceRefresh = false) {
+	const cacheKey = `${inst.id}::${interval}`;
+	const cached = klineCache.get(cacheKey);
+	if (!forceRefresh && cached && cached.expiresAt > Date.now()) return {
+		bars: cached.bars,
+		source: cached.source
+	};
+	let bars = [];
+	let source = "yahoo";
+	if (inst.eastmoneySecId) try {
+		bars = await fetchEastmoneyKline(inst, interval);
+		if (bars.length > 0) source = "eastmoney";
+	} catch {}
+	if (bars.length === 0) {
+		bars = await fetchYahooKline(inst, interval);
+		source = "yahoo";
+	}
+	if (bars.length > 0) klineCache.set(cacheKey, {
+		bars,
+		source,
+		expiresAt: Date.now() + getCacheTtlMs(interval)
+	});
+	return {
+		bars,
+		source
+	};
+}
+// src/worker/providers/quotes.ts
+const FETCH_TIMEOUT_MS = 8e3;
+const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+async function fetchWithTimeout(url, init = {}) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+	try {
+		return await fetch(url, {
+			...init,
+			signal: controller.signal,
+			headers: {
+				"User-Agent": USER_AGENT,
+				...init.headers || {}
+			}
+		});
+	} finally {
+		clearTimeout(timer);
+	}
+}
+function toNumber(raw, fallback = 0) {
+	if (typeof raw === "number") return Number.isFinite(raw) ? raw : fallback;
+	if (typeof raw === "string") {
+		const n = Number.parseFloat(raw);
+		return Number.isFinite(n) ? n : fallback;
+	}
+	return fallback;
+}
+function inferMarketState(instrument, rawState) {
+	if (rawState) {
+		const u = rawState.toUpperCase();
+		if (u === "REGULAR") return "OPEN";
+		if (u === "PRE" || u === "PREPRE") return "PRE";
+		if (u === "POST" || u === "POSTPOST") return "POST";
+		if (u === "CLOSED") return "CLOSED";
+	}
+	const now = /* @__PURE__ */ new Date();
+	const utcDay = now.getUTCDay();
+	if (utcDay === 0 || utcDay === 6) return "CLOSED";
+	const bjMinutes = (now.getUTCHours() + 8) % 24 * 60 + now.getUTCMinutes();
+	if (instrument.market === "CN" || instrument.market === "INDEX" && instrument.currency === "CNY") return bjMinutes >= 570 && bjMinutes <= 690 || bjMinutes >= 780 && bjMinutes <= 900 ? "OPEN" : "CLOSED";
+	if (instrument.market === "HK" || instrument.currency === "HKD") return bjMinutes >= 570 && bjMinutes <= 720 || bjMinutes >= 780 && bjMinutes <= 960 ? "OPEN" : "CLOSED";
+	return "OPEN";
+}
+/**
+* 腾讯财经批量实时快照（免 Key，国内直连快，适合 A 股 / 港股）
+*/
+async function fetchTencentQuotes(instruments) {
+	const valid = instruments.filter((i) => i.tencentSymbol);
+	if (valid.length === 0) return {};
+	const symbols = valid.map((i) => i.tencentSymbol).join(",");
+	const res = await fetchWithTimeout(`https://qt.gtimg.cn/q=${encodeURIComponent(symbols)}`);
+	if (!res.ok) throw new Error(`Tencent quote HTTP ${res.status}`);
+	const buf = await res.arrayBuffer();
+	let text;
+	try {
+		text = new TextDecoder("gbk").decode(buf);
+	} catch {
+		text = new TextDecoder("utf-8").decode(buf);
+	}
+	const byTencent = /* @__PURE__ */ new Map();
+	for (const item of valid) byTencent.set(item.tencentSymbol.toLowerCase(), item);
+	const out = {};
+	const lines = text.split(";").map((l) => l.trim()).filter(Boolean);
+	for (const line of lines) {
+		const match = line.match(/^v_([^=]+)="([^"]*)"$/);
+		if (!match) continue;
+		const key = match[1].toLowerCase();
+		const payload = match[2];
+		const inst = byTencent.get(key);
+		if (!inst || !payload) continue;
+		const parts = payload.split("~");
+		if (parts.length < 35) continue;
+		const name = parts[1]?.trim() || inst.name;
+		const price = toNumber(parts[3]);
+		const prevClose = toNumber(parts[4]);
+		const open = toNumber(parts[5]);
+		const volume = toNumber(parts[6]);
+		const change = toNumber(parts[31], price - prevClose);
+		const changePercent = toNumber(parts[32], prevClose > 0 ? (price - prevClose) / prevClose * 100 : 0);
+		const high = toNumber(parts[33], price);
+		const low = toNumber(parts[34], price);
+		if (price <= 0 && prevClose <= 0) continue;
+		out[inst.id] = {
+			id: inst.id,
+			code: inst.code,
+			name: inst.name.startsWith("SH") || inst.name.startsWith("SZ") || inst.name.startsWith("HK:") ? name : inst.name,
+			market: inst.market,
+			price: price > 0 ? price : prevClose,
+			prevClose,
+			change: Number(change.toFixed(4)),
+			changePercent: Number(changePercent.toFixed(2)),
+			open: open > 0 ? open : prevClose,
+			high: high > 0 ? high : price,
+			low: low > 0 ? low : price,
+			volume,
+			currency: inst.currency,
+			marketState: inferMarketState(inst),
+			updatedAt: Date.now(),
+			source: "tencent"
+		};
+	}
+	return out;
+}
+/**
+* Yahoo Finance v8 Chart 接口单标的快照（免 Key，覆盖美股、全球指数、黄金原油）
+*/
+async function fetchYahooSingleQuote(inst) {
+	const res = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?range=1d&interval=5m`);
+	if (!res.ok) return null;
+	const meta = (await res.json())?.chart?.result?.[0]?.meta;
+	if (!meta) return null;
+	const price = toNumber(meta.regularMarketPrice);
+	const prevClose = toNumber(meta.previousClose ?? meta.chartPreviousClose, price);
+	if (price <= 0 && prevClose <= 0) return null;
+	const effectivePrice = price > 0 ? price : prevClose;
+	const change = effectivePrice - prevClose;
+	const changePercent = prevClose > 0 ? change / prevClose * 100 : 0;
+	return {
+		id: inst.id,
+		code: inst.code,
+		name: inst.name,
+		market: inst.market,
+		price: Number(effectivePrice.toFixed(4)),
+		prevClose: Number(prevClose.toFixed(4)),
+		change: Number(change.toFixed(4)),
+		changePercent: Number(changePercent.toFixed(2)),
+		open: toNumber(meta.regularMarketOpen, effectivePrice),
+		high: toNumber(meta.regularMarketDayHigh, effectivePrice),
+		low: toNumber(meta.regularMarketDayLow, effectivePrice),
+		volume: toNumber(meta.regularMarketVolume, 0),
+		currency: meta.currency || inst.currency,
+		marketState: inferMarketState(inst, meta.marketState),
+		updatedAt: Date.now(),
+		source: "yahoo"
+	};
+}
+/** 带并发控制的批量抓取 */
+async function mapWithConcurrency(items, limit, worker) {
+	const results = new Array(items.length);
+	let nextIdx = 0;
+	const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+		while (nextIdx < items.length) {
+			const idx = nextIdx++;
+			results[idx] = await worker(items[idx]);
+		}
+	});
+	await Promise.all(runners);
+	return results;
+}
+/**
+* 统一多市场实时行情拉取入口：
+* - A 股 / 港股优先走腾讯财经批量接口
+* - 美股 / 全球指数 / 黄金原油（以及腾讯未命中的标的）走 Yahoo Finance
+*/
+async function fetchAllQuotes(instruments) {
+	const dedup = /* @__PURE__ */ new Map();
+	for (const inst of instruments) dedup.set(inst.id, inst);
+	const uniqueList = Array.from(dedup.values());
+	const quotes = {};
+	const tencentTargets = uniqueList.filter((i) => i.tencentSymbol);
+	const yahooTargets = uniqueList.filter((i) => !i.tencentSymbol);
+	if (tencentTargets.length > 0) try {
+		const tQuotes = await fetchTencentQuotes(tencentTargets);
+		Object.assign(quotes, tQuotes);
+		for (const inst of tencentTargets) if (!quotes[inst.id]) yahooTargets.push(inst);
+	} catch {
+		yahooTargets.push(...tencentTargets);
+	}
+	if (yahooTargets.length > 0) {
+		const yahooResults = await mapWithConcurrency(yahooTargets, 6, async (inst) => {
+			try {
+				return await fetchYahooSingleQuote(inst);
+			} catch {
+				return null;
+			}
+		});
+		for (const q of yahooResults) if (q) quotes[q.id] = q;
+	}
+	return quotes;
+}
+function limitText(value, maxLength) {
+	const chars = Array.from(value);
+	if (chars.length <= maxLength) return value;
+	return `${chars.slice(0, maxLength - 1).join("")}…`;
+}
+function formatPrice(price) {
+	if (!Number.isFinite(price)) return "--";
+	if (price >= 1e3) return price.toFixed(1);
+	if (price >= 10) return price.toFixed(2);
+	return price.toFixed(3);
+}
+function formatPct(pct) {
+	if (!Number.isFinite(pct)) return "--";
+	return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+}
+function resolveTone(changePercent, settings) {
+	if (settings.stealthMode || Math.abs(changePercent) < .005) return "neutral";
+	const isUp = changePercent > 0;
+	if (settings.colorScheme === "cn") return isUp ? "danger" : "success";
+	return isUp ? "success" : "danger";
+}
+/**
+* 构建底部主状态栏（钉选标的或自选轮播）及悬停全量自选 Tooltip
+* 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字
+*/
+function buildPrimaryStatusBar(watchlist, pinnedIds, quotes, settings, cursorIndex) {
+	const candidates = settings.statusBarMode === "rotate" ? watchlist : watchlist.filter((item) => pinnedIds.includes(item.id));
+	const pool = candidates.length > 0 ? candidates : watchlist;
+	if (pool.length === 0) return {
+		id: "finpulse-ticker",
+		text: limitText(settings.stealthMode ? "metrics: idle" : "FinPulse · 暂无自选", 64),
+		tooltip: "打开 FinPulse 面板添加自选标的",
+		tone: "neutral",
+		visible: true
+	};
+	const active = pool[cursorIndex % pool.length];
+	const quote = quotes[active.id];
+	let text;
+	if (!quote) text = settings.stealthMode ? `${active.code} --` : `${active.name} 加载中...`;
+	else if (settings.stealthMode) text = `${active.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`;
+	else {
+		const arrow = Math.abs(quote.changePercent) < .005 ? "" : quote.changePercent > 0 ? "▲" : "▼";
+		text = `${active.name} ${formatPrice(quote.price)} ${arrow}${formatPct(quote.changePercent)}`;
+	}
+	const tooltipHeader = [settings.stealthMode ? "Metrics Snapshot (Click to cycle)" : "FinPulse 实时自选（点击切换底部标的）", ""];
+	const tooltipEntries = [];
+	for (const item of watchlist) {
+		const q = quotes[item.id];
+		const label = settings.stealthMode ? item.code : `${item.name} (${item.code})`;
+		const pinMark = pinnedIds.includes(item.id) ? settings.stealthMode ? "* " : "📌 " : "  ";
+		if (q) tooltipEntries.push(`${pinMark}${label}: ${formatPrice(q.price)} ${formatPct(q.changePercent)}`);
+		else tooltipEntries.push(`${pinMark}${label}: --`);
+	}
+	const tooltip = fitTooltip([...tooltipHeader, ...tooltipEntries]);
+	return {
+		id: "finpulse-ticker",
+		text: limitText(text, 64),
+		tooltip,
+		tone: quote ? resolveTone(quote.changePercent, settings) : "neutral",
+		visible: true
+	};
+}
+/**
+* 构建底部第二槽位：黄金 + 原油 + 核心大盘脉搏
+*/
+function buildMacroStatusBar(quotes, settings) {
+	if (!settings.showMacroBar) return {
+		id: "finpulse-macro",
+		text: "",
+		tooltip: "",
+		tone: "neutral",
+		visible: false
+	};
+	const gold = quotes["COMMODITY:GC=F"];
+	const wti = quotes["COMMODITY:CL=F"];
+	const sh = quotes["CN:sh000001"];
+	const spx = quotes["IDX:^GSPC"];
+	const segments = [];
+	if (gold) {
+		const label = settings.stealthMode ? "GC" : "金";
+		segments.push(`${label} ${formatPrice(gold.price)} ${formatPct(gold.changePercent)}`);
+	}
+	if (wti) {
+		const label = settings.stealthMode ? "CL" : "油";
+		segments.push(`${label} ${formatPrice(wti.price)} ${formatPct(wti.changePercent)}`);
+	}
+	if (segments.length === 0 && sh) {
+		const label = settings.stealthMode ? "SH" : "沪指";
+		segments.push(`${label} ${formatPrice(sh.price)} ${formatPct(sh.changePercent)}`);
+	}
+	const tooltipLines = [settings.stealthMode ? "Global Indices & Commodities" : "全球核心大盘 & 黄金原油", ""];
+	const macroList = [
+		{
+			label: settings.stealthMode ? "GC=F" : "COMEX黄金",
+			q: gold
+		},
+		{
+			label: settings.stealthMode ? "CL=F" : "WTI原油",
+			q: wti
+		},
+		{
+			label: settings.stealthMode ? "BZ=F" : "布伦特原油",
+			q: quotes["COMMODITY:BZ=F"]
+		},
+		{
+			label: settings.stealthMode ? "000001" : "上证指数",
+			q: sh
+		},
+		{
+			label: settings.stealthMode ? "HSI" : "恒生指数",
+			q: quotes["IDX:^HSI"]
+		},
+		{
+			label: settings.stealthMode ? "SPX" : "标普500",
+			q: spx
+		},
+		{
+			label: settings.stealthMode ? "IXIC" : "纳斯达克",
+			q: quotes["IDX:^IXIC"]
+		}
+	];
+	for (const row of macroList) if (row.q) tooltipLines.push(`${row.label}: ${formatPrice(row.q.price)}  ${formatPct(row.q.changePercent)}`);
+	return {
+		id: "finpulse-macro",
+		text: limitText(segments.length > 0 ? segments.join(" · ") : settings.stealthMode ? "sync..." : "金油/大盘加载中...", 64),
+		tooltip: fitTooltip(tooltipLines),
+		tone: "neutral",
+		visible: true
+	};
+}
+function fitTooltip(headerAndEntries) {
+	const [rawFirst = "", second = "", ...entries] = headerAndEntries;
+	const first = limitText(rawFirst, 254);
+	const header = second === "" ? [first, ""] : [first, second];
+	const lines = [...header];
+	for (const line of entries) {
+		const candidate = [...lines, line].join("\n");
+		if (Array.from(candidate).length > 256) break;
+		lines.push(line);
+	}
+	const shown = Math.max(0, lines.length - header.length);
+	if (shown < entries.length) {
+		const remaining = `…另有 ${entries.length - shown} 项`;
+		while (lines.length > header.length) {
+			const candidate = [...lines, remaining].join("\n");
+			if (Array.from(candidate).length <= 256) return candidate;
+			lines.pop();
+		}
+	}
+	return limitText(lines.join("\n"), 256);
+}
+// src/worker/main.ts
+const STORAGE_WATCHLIST_KEY = "finpulse.watchlist.v1";
+const DEFAULT_WATCHLIST_STATE = {
+	items: DEFAULT_WATCHLIST,
+	pinnedIds: [
+		"CN:sh600519",
+		"US:NVDA",
+		"COMMODITY:GC=F"
+	],
+	selectedId: "CN:sh600519"
+};
+let pollTimer = null;
+let rotateCursor = 0;
+async function activate(orca) {
+	const log = (msg) => {
+		try {
+			orca.log?.(`[finpulse] ${msg}`);
+		} catch {}
+	};
+	let watchlistState = { ...DEFAULT_WATCHLIST_STATE };
+	let settings = { ...DEFAULT_SETTINGS };
+	let quotes = {};
+	let lastUpdatedAt = 0;
+	async function loadPersistedState() {
+		if (orca.settings) try {
+			settings = normalizeSettings(await orca.settings.get());
+		} catch {
+			log("using default settings");
+		}
+		try {
+			const savedWatchlist = await orca.host.call("storage.get", { key: STORAGE_WATCHLIST_KEY });
+			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items)) watchlistState = savedWatchlist.value;
+		} catch {
+			log("using default watchlist state");
+		}
+	}
+	async function saveWatchlist() {
+		try {
+			await orca.host.call("storage.set", {
+				key: STORAGE_WATCHLIST_KEY,
+				value: watchlistState
+			});
+		} catch (err) {
+			log(`saveWatchlist failed: ${String(err)}`);
+		}
+	}
+	async function writeSettings(next) {
+		if (!orca.settings) {
+			log("settings.set is unavailable on this Orca version");
+			return;
+		}
+		for (const [key, value] of Object.entries(next)) try {
+			await orca.settings.set(key, value);
+		} catch (err) {
+			log(`settings.set(${key}) failed: ${String(err)}`);
+		}
+		settings = normalizeSettings({
+			...settings,
+			...next
+		});
+		restartPolling();
+		await updateStatusBars();
+	}
+	async function pushStatusBar(payload) {
+		try {
+			if (orca.host.has && !orca.host.has("statusBar.update")) return;
+			await orca.host.call("statusBar.update", {
+				id: payload.id,
+				text: payload.text,
+				tooltip: payload.tooltip.slice(0, 256),
+				tone: payload.tone,
+				visible: payload.visible
+			});
+		} catch (err) {
+			log(`statusBar.update(${payload.id}) skipped: ${String(err)}`);
+		}
+	}
+	async function updateStatusBars() {
+		const primary = buildPrimaryStatusBar(watchlistState.items, watchlistState.pinnedIds, quotes, settings, rotateCursor);
+		const macro = buildMacroStatusBar(quotes, settings);
+		await Promise.all([pushStatusBar(primary), pushStatusBar(macro)]);
+	}
+	function buildSnapshot() {
+		return {
+			watchlist: watchlistState,
+			quotes,
+			globalInstruments: GLOBAL_INSTRUMENTS,
+			settings,
+			lastUpdatedAt
+		};
+	}
+	function findInstrument(id) {
+		return watchlistState.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id);
+	}
+	async function refreshQuotes() {
+		const fresh = await fetchAllQuotes([...watchlistState.items, ...GLOBAL_INSTRUMENTS]);
+		quotes = {
+			...quotes,
+			...fresh
+		};
+		lastUpdatedAt = Date.now();
+		let renamed = false;
+		watchlistState.items = watchlistState.items.map((item) => {
+			const q = quotes[item.id];
+			if (q && q.name && q.name !== item.name && (item.name.startsWith("SH") || item.name.startsWith("SZ") || item.name.startsWith("HK:"))) {
+				renamed = true;
+				return {
+					...item,
+					name: q.name
+				};
+			}
+			return item;
+		});
+		if (renamed) await saveWatchlist();
+		if (settings.statusBarMode === "rotate") rotateCursor = (rotateCursor + 1) % Math.max(1, watchlistState.items.length);
+		await updateStatusBars();
+		try {
+			orca.panels?.post?.("finpulse.quotesUpdated", buildSnapshot());
+		} catch {}
+		return buildSnapshot();
+	}
+	function restartPolling() {
+		if (pollTimer) clearInterval(pollTimer);
+		const ms = Math.max(3, Math.min(60, settings.refreshIntervalSec || 5)) * 1e3;
+		pollTimer = setInterval(() => {
+			refreshQuotes().catch((err) => log(`poll error: ${String(err)}`));
+		}, ms);
+	}
+	function registerHandler(name, handler) {
+		orca.panels?.handle?.(name, (raw) => handler(raw || {}));
+	}
+	registerHandler("finpulse.getSnapshot", async () => {
+		if (lastUpdatedAt === 0) await refreshQuotes();
+		return buildSnapshot();
+	});
+	registerHandler("finpulse.refreshNow", async () => {
+		return await refreshQuotes();
+	});
+	registerHandler("finpulse.getKline", async (input) => {
+		const id = String(input.id || watchlistState.selectedId);
+		const interval = String(input.interval || "1d");
+		const force = Boolean(input.force);
+		const inst = findInstrument(id);
+		if (!inst) throw new Error(`Unknown instrument: ${id}`);
+		const { bars, source } = await fetchKlineBars(inst, interval, force);
+		return {
+			instrument: inst,
+			interval,
+			bars,
+			summary: summarizeIndicators(bars),
+			source
+		};
+	});
+	registerHandler("finpulse.addSymbol", async (input) => {
+		const raw = String(input.symbol || "");
+		const parsed = parseUserSymbol(raw, typeof input.name === "string" ? input.name : void 0);
+		if (!parsed) throw new Error(`无法识别的代码格式：${raw}（示例：600519、00700、NVDA、GC=F、CL=F）`);
+		if (!watchlistState.items.some((i) => i.id === parsed.id)) watchlistState.items = [parsed, ...watchlistState.items];
+		watchlistState.selectedId = parsed.id;
+		await saveWatchlist();
+		return await refreshQuotes();
+	});
+	registerHandler("finpulse.removeSymbol", async (input) => {
+		const id = String(input.id || "");
+		watchlistState.items = watchlistState.items.filter((i) => i.id !== id);
+		watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id);
+		if (watchlistState.selectedId === id) watchlistState.selectedId = watchlistState.items[0]?.id || GLOBAL_INSTRUMENTS[0].id;
+		await saveWatchlist();
+		await updateStatusBars();
+		return buildSnapshot();
+	});
+	registerHandler("finpulse.togglePin", async (input) => {
+		const id = String(input.id || "");
+		if (watchlistState.pinnedIds.includes(id)) watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id);
+		else {
+			watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds];
+			rotateCursor = 0;
+		}
+		await saveWatchlist();
+		await updateStatusBars();
+		return buildSnapshot();
+	});
+	registerHandler("finpulse.selectSymbol", async (input) => {
+		const id = String(input.id || "");
+		if (findInstrument(id)) {
+			watchlistState.selectedId = id;
+			await saveWatchlist();
+		}
+		return buildSnapshot();
+	});
+	registerHandler("finpulse.updateSettings", async (input) => {
+		await writeSettings(input);
+		return buildSnapshot();
+	});
+	orca.commands?.register("finpulse.refresh", async () => {
+		await refreshQuotes();
+		return {
+			ok: true,
+			updatedAt: lastUpdatedAt
+		};
+	});
+	orca.commands?.register("finpulse.next-ticker", async () => {
+		rotateCursor += 1;
+		await updateStatusBars();
+		return {
+			ok: true,
+			cursor: rotateCursor
+		};
+	});
+	orca.commands?.register("finpulse.toggle-stealth", async () => {
+		await writeSettings({ stealthMode: !settings.stealthMode });
+		return {
+			ok: true,
+			stealthMode: settings.stealthMode
+		};
+	});
+	await loadPersistedState();
+	orca.settings?.onDidChange?.((change) => {
+		(async () => {
+			try {
+				settings = normalizeSettings(await orca.settings.get());
+				restartPolling();
+				await updateStatusBars();
+				orca.panels?.post?.("finpulse.quotesUpdated", buildSnapshot());
+			} catch (err) {
+				log(`settings.onDidChange failed (${change.key}): ${String(err)}`);
+			}
+		})();
+	});
+	await updateStatusBars();
+	refreshQuotes().catch((err) => log(`initial fetch failed: ${String(err)}`));
+	restartPolling();
+	log("FinPulse worker activated");
+}
+async function deactivate() {
+	if (pollTimer) {
+		clearInterval(pollTimer);
+		pollTimer = null;
+	}
+}
+export { deactivate, activate as default };

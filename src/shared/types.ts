@@ -1,0 +1,109 @@
+export type MarketType = 'CN' | 'HK' | 'US' | 'INDEX' | 'COMMODITY'
+
+export type GlobalRegion = 'APAC' | 'AMERICAS' | 'EUROPE' | 'COMMODITY' | 'MACRO'
+
+export type KlineInterval = '5m' | '15m' | '60m' | '1d' | '1wk' | '1mo'
+
+export type ColorScheme = 'cn' | 'global'
+
+export type StatusBarMode = 'pinned' | 'rotate'
+
+export interface Instrument {
+  /** 统一标的 ID，例如 CN:sh600519 / HK:00700 / US:NVDA / IDX:^GSPC / COMMODITY:GC=F */
+  id: string
+  /** 简短代码（用于展示） */
+  code: string
+  /** 中文/通用名称 */
+  name: string
+  /** 所属市场 */
+  market: MarketType
+  /** 腾讯行情代码（A股/港股优先使用，如 sh600519 / hk00700） */
+  tencentSymbol?: string
+  /** 东方财富 secid（A股 K 线使用，如 1.600519 / 0.300750） */
+  eastmoneySecId?: string
+  /** Yahoo Finance 符号（美股/港股/全球指数/黄金原油通用，如 NVDA / GC=F / CL=F） */
+  yahooSymbol: string
+  /** 货币单位 */
+  currency: string
+  /** 全球看板分组 */
+  region?: GlobalRegion
+}
+
+export interface Quote {
+  id: string
+  code: string
+  name: string
+  market: MarketType
+  price: number
+  prevClose: number
+  change: number
+  changePercent: number
+  open: number
+  high: number
+  low: number
+  volume: number
+  currency: string
+  marketState: 'OPEN' | 'PRE' | 'POST' | 'CLOSED'
+  updatedAt: number
+  source: 'tencent' | 'yahoo' | 'fallback'
+}
+
+export interface KlineBar {
+  /** 毫秒时间戳 */
+  timestamp: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export interface IndicatorSummary {
+  ma5: number | null
+  ma10: number | null
+  ma20: number | null
+  ma60: number | null
+  macd: {
+    dif: number
+    dea: number
+    hist: number
+    signal: 'GOLDEN_CROSS' | 'DEAD_CROSS' | 'BULLISH' | 'BEARISH' | 'NEUTRAL'
+  } | null
+  kdj: {
+    k: number
+    d: number
+    j: number
+    signal: 'OVERBOUGHT' | 'OVERSOLD' | 'GOLDEN_CROSS' | 'DEAD_CROSS' | 'NEUTRAL'
+  } | null
+  trendLabel: string
+}
+
+export interface PluginSettings {
+  refreshIntervalSec: number
+  colorScheme: ColorScheme
+  statusBarMode: StatusBarMode
+  showMacroBar: boolean
+  stealthMode: boolean
+}
+
+export interface WatchlistState {
+  items: Instrument[]
+  pinnedIds: string[]
+  selectedId: string
+}
+
+export interface SnapshotPayload {
+  watchlist: WatchlistState
+  quotes: Record<string, Quote>
+  globalInstruments: Instrument[]
+  settings: PluginSettings
+  lastUpdatedAt: number
+}
+
+export interface KlinePayload {
+  instrument: Instrument
+  interval: KlineInterval
+  bars: KlineBar[]
+  summary: IndicatorSummary
+  source: 'eastmoney' | 'yahoo'
+}

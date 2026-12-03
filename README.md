@@ -1,0 +1,102 @@
+# FinPulse（Orca 多市场金融插件）
+
+**FinPulse**（插件 ID：`finpulse`）是一款运行在 [Orca](https://github.com/stablyai/orca) 中的轻量级金融行情插件，覆盖 **A 股、港股、美股、全球主要大盘指数，以及黄金、白银、WTI/布伦特原油**。
+
+## 核心功能
+
+* **底部状态栏实时盯盘**：支持双槽位常驻（主槽位显示钉选标的或自选轮播，副槽位显示黄金/原油与核心大盘），鼠标悬停展开全量自选 Tooltip，单击一键切换。
+* **K 线图与技术指标**：基于 [KLineChart](https://klinecharts.com/)，支持 `5分 / 15分 / 60分 / 日K / 周K / 月K`，内置 **MA(5/10/20/60)**、**VOL**、**MACD(12,26,9)**、**KDJ(9,3,3)** 与实时技术面信号速读。
+* **多市场自选管理**：支持输入代码快捷添加（如 `600519`、`00700`、`NVDA`、`GC=F`、`CL=F`、`^GSPC`），一键钉选到底部。
+* **全球大盘 & 黄金原油看板**：分块展示黄金/原油、亚太/美洲/欧洲指数、VIX 恐慌指数与美元指数。
+* **原生主题与双配色习惯**：自动继承 Orca 明暗主题变量，支持 **红涨绿跌 / 绿涨红跌** 与 **极简低调模式**。
+
+## 目录结构
+
+```text
+finpulse/
+├── orca-plugin.json          # Orca Manifest v2 插件清单 (id: finpulse)
+├── vite.config.ts            # Vite+ (Rolldown / tsdown) 打包配置
+├── .github/workflows/ci.yml  # 类型检查、单测、构建、清单校验
+├── src/
+│   ├── shared/               # 共享类型、多市场预置目录与代码解析、MA/MACD/KDJ 引擎
+│   ├── worker/               # Node Worker：行情/K线适配器、底部状态栏调度、RPC 处理
+│   └── panel/                # 沙箱面板逻辑与 Orca 通信桥接
+├── panel/
+│   ├── index.html            # 沙箱面板入口（零外部 CDN）
+│   └── styles.css            # 融合 --orca-* CSS 变量的金融终端样式
+└── tests/finpulse.test.mjs   # 单元测试
+```
+
+## 本地构建与在 Orca 中加载
+
+```bash
+# 构建和单测使用 Node.js 24；Worker 产物保持 Node.js 20 兼容
+# 1. 安装依赖（klinecharts / vite-plus / tsrs）
+pnpm install
+
+# 2. 使用 Vite+ (Rolldown) 构建 Worker 与沙箱面板
+pnpm run build
+
+# 3. 使用 tsrs 进行极速类型检查并运行单元测试
+pnpm run typecheck
+pnpm test
+
+# 4. 在 Orca 中以开发模式热重载加载
+#    首次加载会列出它申请的执行权限与能力，确认后再批准
+orca plugin dev watch .
+
+# 在右侧栏打开 FinPulse 面板 / 检查底部状态栏截图
+orca plugin open csic21.finpulse --panel market-board
+orca plugin shot csic21.finpulse --status-bar
+```
+
+> 脱离 Orca 时，直接用浏览器打开 `panel/index.html`（需先执行 `pnpm run build`）即可进入内置演示数据预览界面，方便调整 UI 样式。该模式使用模拟行情，不连接真实接口。
+
+## 从 Git 仓库安装
+
+FinPulse 是 Orca 的 `trusted-worker` 插件：它会运行自己的 Node.js 代码，在本机按你的用户权限访问公开行情接口，并使用自己的存储空间。Orca 首次安装时会显示申请的执行权限与能力，确认后才会启用。
+
+1. 打开 **Settings → Plugins**。
+2. 在 Git 安装入口填写：
+
+   ```text
+   csic21/finpulse
+   ```
+
+   或在终端执行：
+
+   ```bash
+   orca plugin install csic21/finpulse@v0.1.0
+   ```
+
+3. 安装结果应显示 publisher `csic21` 与仓库 `finpulse`。如果提示 `approval_required`（退出码 3），按 Orca 给出的 `--approve <fingerprint>` 命令重新执行；这个指纹绑定当前版本、文件与权限，不能预先写死。
+4. 打开 **Settings → Plugins** 中的 FinPulse，先确认设置，再点击 **显示 FinPulse 面板**（或运行 `orca plugin open csic21.finpulse --panel market-board`）。
+5. 需要底部盯盘时，在命令面板运行 `FinPulse: 切换底部显示标的`，或直接在面板内钉选标的。
+
+安装走 Git Tag，Orca 会固定安装到 `v0.1.0` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
+
+## 发布新版本
+
+1. 修改 `orca-plugin.json` 与 `package.json` 中的版本号，保证一致。
+2. 运行 `pnpm run typecheck && pnpm test && pnpm run build`。
+3. 运行 `orca plugin validate .`，通过后提交并推送主分支。
+4. 创建并推送标签：
+
+   ```bash
+   git tag -a v0.1.1 -m v0.1.1
+   git push origin main v0.1.1
+   ```
+
+5. 在 GitHub 仓库设置中确认 topic 为 `orca-plugin`。Orca 默认安装最新的 `vX.Y.Z` Tag；重新安装/更新时仍会要求你确认权限指纹。
+
+## 流水线
+
+GitHub Actions 的 `CI` 会在每次 push 到 `main` 和提交 PR 时：
+
+- 用 Node.js 24 与 `pnpm install --frozen-lockfile` 安装依赖；
+- 运行 `pnpm run typecheck` 与 `pnpm test`；
+- 运行 `pnpm run build`，并检查构建产物确实存在；
+- 检查插件目录的入口、symlink、文件数与总大小；
+- 校验 `orca-plugin.json` 与 `package.json` 的版本号一致。
+
+CI 不安装 Orca，也不执行官方 `orca plugin validate`。改清单后请在 Orca 所在机器上运行 `orca plugin validate .`，通过后再发布。CI 只验证源码、构建和包结构，不会替你创建 Tag；发布 Tag 必须对应一个实际提交，否则 Orca 无法按版本安装。

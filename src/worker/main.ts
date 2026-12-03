@@ -1,0 +1,332 @@
+import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
+import { summarizeIndicators } from '../shared/indicators.ts'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../shared/settings.ts'
+import type {
+  Instrument,
+  KlineInterval,
+  KlinePayload,
+  PluginSettings,
+  Quote,
+  SnapshotPayload,
+  WatchlistState,
+} from '../shared/types.ts'
+import { fetchKlineBars } from './providers/klines.ts'
+import { fetchAllQuotes } from './providers/quotes.ts'
+import { buildMacroStatusBar, buildPrimaryStatusBar, type StatusBarPayload } from './statusBar.ts'
+
+/** 轻量 Orca Worker API 兼容接口声明 */
+interface OrcaWorkerApi {
+  log?: (msg: string) => void
+  host: {
+    call: (method: string, params?: Record<string, unknown>) => Promise<unknown>
+    has?: (method: string) => boolean
+  }
+  commands?: {
+    register: (id: string, handler: (args?: unknown) => unknown | Promise<unknown>) => void
+  }
+  panels?: {
+    handle?: (method: string, handler: (input: unknown) => unknown | Promise<unknown>) => void
+    post?: (event: string, payload: unknown) => void
+  }
+  settings?: {
+    get: {
+      (): Promise<Record<string, unknown>>
+      (key: string): Promise<unknown>
+    }
+    set: (key: string, value: unknown) => Promise<void>
+    onDidChange?: (listener: (change: { key: string }) => void) => unknown
+  }
+}
+
+const STORAGE_WATCHLIST_KEY = 'finpulse.watchlist.v1'
+
+const DEFAULT_WATCHLIST_STATE: WatchlistState = {
+  items: DEFAULT_WATCHLIST,
+  pinnedIds: ['CN:sh600519', 'US:NVDA', 'COMMODITY:GC=F'],
+  selectedId: 'CN:sh600519',
+}
+
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let rotateCursor = 0
+
+export default async function activate(orca: OrcaWorkerApi): Promise<void> {
+  const log = (msg: string) => {
+    try {
+      orca.log?.(`[finpulse] ${msg}`)
+    } catch {
+      // ignore
+    }
+  }
+
+  let watchlistState: WatchlistState = { ...DEFAULT_WATCHLIST_STATE }
+  let settings: PluginSettings = { ...DEFAULT_SETTINGS }
+  let quotes: Record<string, Quote> = {}
+  let lastUpdatedAt = 0
+
+  async function loadPersistedState(): Promise<void> {
+    if (orca.settings) {
+      try {
+        settings = normalizeSettings(await orca.settings.get())
+      } catch {
+        log('using default settings')
+      }
+    }
+
+    try {
+      const savedWatchlist = (await orca.host.call('storage.get', {
+        key: STORAGE_WATCHLIST_KEY,
+      })) as { value?: WatchlistState } | null
+      if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items)) {
+        watchlistState = savedWatchlist.value
+      }
+    } catch {
+      log('using default watchlist state')
+    }
+  }
+
+  async function saveWatchlist(): Promise<void> {
+    try {
+      await orca.host.call('storage.set', {
+        key: STORAGE_WATCHLIST_KEY,
+        value: watchlistState,
+      })
+    } catch (err) {
+      log(`saveWatchlist failed: ${String(err)}`)
+    }
+  }
+
+  async function writeSettings(next: Partial<PluginSettings>): Promise<void> {
+    if (!orca.settings) {
+      log('settings.set is unavailable on this Orca version')
+      return
+    }
+    for (const [key, value] of Object.entries(next)) {
+      try {
+        await orca.settings.set(key, value)
+      } catch (err) {
+        log(`settings.set(${key}) failed: ${String(err)}`)
+      }
+    }
+    settings = normalizeSettings({ ...settings, ...next })
+    restartPolling()
+    await updateStatusBars()
+  }
+
+  async function pushStatusBar(payload: StatusBarPayload): Promise<void> {
+    try {
+      if (orca.host.has && !orca.host.has('statusBar.update')) return
+      await orca.host.call('statusBar.update', {
+        id: payload.id,
+        text: payload.text,
+        tooltip: payload.tooltip.slice(0, 256),
+        tone: payload.tone,
+        visible: payload.visible,
+      })
+    } catch (err) {
+      log(`statusBar.update(${payload.id}) skipped: ${String(err)}`)
+    }
+  }
+
+  async function updateStatusBars(): Promise<void> {
+    const primary = buildPrimaryStatusBar(
+      watchlistState.items,
+      watchlistState.pinnedIds,
+      quotes,
+      settings,
+      rotateCursor
+    )
+    const macro = buildMacroStatusBar(quotes, settings)
+    await Promise.all([pushStatusBar(primary), pushStatusBar(macro)])
+  }
+
+  function buildSnapshot(): SnapshotPayload {
+    return {
+      watchlist: watchlistState,
+      quotes,
+      globalInstruments: GLOBAL_INSTRUMENTS,
+      settings,
+      lastUpdatedAt,
+    }
+  }
+
+  function findInstrument(id: string): Instrument | undefined {
+    return (
+      watchlistState.items.find((i) => i.id === id) ||
+      GLOBAL_INSTRUMENTS.find((i) => i.id === id)
+    )
+  }
+
+  async function refreshQuotes(): Promise<SnapshotPayload> {
+    const allTargets = [...watchlistState.items, ...GLOBAL_INSTRUMENTS]
+    const fresh = await fetchAllQuotes(allTargets)
+    quotes = { ...quotes, ...fresh }
+    lastUpdatedAt = Date.now()
+
+    // 若腾讯返回了真实中文名，同步回自选列表
+    let renamed = false
+    watchlistState.items = watchlistState.items.map((item) => {
+      const q = quotes[item.id]
+      if (q && q.name && q.name !== item.name && (item.name.startsWith('SH') || item.name.startsWith('SZ') || item.name.startsWith('HK:'))) {
+        renamed = true
+        return { ...item, name: q.name }
+      }
+      return item
+    })
+    if (renamed) await saveWatchlist()
+
+    if (settings.statusBarMode === 'rotate') {
+      rotateCursor = (rotateCursor + 1) % Math.max(1, watchlistState.items.length)
+    }
+
+    await updateStatusBars()
+    try {
+      orca.panels?.post?.('finpulse.quotesUpdated', buildSnapshot())
+    } catch {
+      // 面板未打开时忽略
+    }
+    return buildSnapshot()
+  }
+
+  function restartPolling(): void {
+    if (pollTimer) clearInterval(pollTimer)
+    const ms = Math.max(3, Math.min(60, settings.refreshIntervalSec || 5)) * 1000
+    pollTimer = setInterval(() => {
+      void refreshQuotes().catch((err) => log(`poll error: ${String(err)}`))
+    }, ms)
+  }
+
+  function registerHandler(
+    name: string,
+    handler: (input: Record<string, unknown>) => Promise<unknown> | unknown
+  ): void {
+    orca.panels?.handle?.(name, (raw) => handler((raw as Record<string, unknown>) || {}))
+  }
+
+  // 注册 Panel <-> Worker RPC 处理器
+  registerHandler('finpulse.getSnapshot', async () => {
+    if (lastUpdatedAt === 0) {
+      await refreshQuotes()
+    }
+    return buildSnapshot()
+  })
+
+  registerHandler('finpulse.refreshNow', async () => {
+    return await refreshQuotes()
+  })
+
+  registerHandler('finpulse.getKline', async (input) => {
+    const id = String(input.id || watchlistState.selectedId)
+    const interval = (String(input.interval || '1d') as KlineInterval)
+    const force = Boolean(input.force)
+    const inst = findInstrument(id)
+    if (!inst) throw new Error(`Unknown instrument: ${id}`)
+
+    const { bars, source } = await fetchKlineBars(inst, interval, force)
+    const summary = summarizeIndicators(bars)
+    const payload: KlinePayload = {
+      instrument: inst,
+      interval,
+      bars,
+      summary,
+      source,
+    }
+    return payload
+  })
+
+  registerHandler('finpulse.addSymbol', async (input) => {
+    const raw = String(input.symbol || '')
+    const customName = typeof input.name === 'string' ? input.name : undefined
+    const parsed = parseUserSymbol(raw, customName)
+    if (!parsed) {
+      throw new Error(`无法识别的代码格式：${raw}（示例：600519、00700、NVDA、GC=F、CL=F）`)
+    }
+    if (!watchlistState.items.some((i) => i.id === parsed.id)) {
+      watchlistState.items = [parsed, ...watchlistState.items]
+    }
+    watchlistState.selectedId = parsed.id
+    await saveWatchlist()
+    return await refreshQuotes()
+  })
+
+  registerHandler('finpulse.removeSymbol', async (input) => {
+    const id = String(input.id || '')
+    watchlistState.items = watchlistState.items.filter((i) => i.id !== id)
+    watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id)
+    if (watchlistState.selectedId === id) {
+      watchlistState.selectedId = watchlistState.items[0]?.id || GLOBAL_INSTRUMENTS[0].id
+    }
+    await saveWatchlist()
+    await updateStatusBars()
+    return buildSnapshot()
+  })
+
+  registerHandler('finpulse.togglePin', async (input) => {
+    const id = String(input.id || '')
+    if (watchlistState.pinnedIds.includes(id)) {
+      watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id)
+    } else {
+      watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds]
+      rotateCursor = 0
+    }
+    await saveWatchlist()
+    await updateStatusBars()
+    return buildSnapshot()
+  })
+
+  registerHandler('finpulse.selectSymbol', async (input) => {
+    const id = String(input.id || '')
+    if (findInstrument(id)) {
+      watchlistState.selectedId = id
+      await saveWatchlist()
+    }
+    return buildSnapshot()
+  })
+
+  registerHandler('finpulse.updateSettings', async (input) => {
+    const next = input as Partial<PluginSettings>
+    await writeSettings(next)
+    return buildSnapshot()
+  })
+
+  // 注册 Orca 命令（底部状态栏点击与命令面板均可调用）
+  orca.commands?.register('finpulse.refresh', async () => {
+    await refreshQuotes()
+    return { ok: true, updatedAt: lastUpdatedAt }
+  })
+
+  orca.commands?.register('finpulse.next-ticker', async () => {
+    rotateCursor += 1
+    await updateStatusBars()
+    return { ok: true, cursor: rotateCursor }
+  })
+
+  orca.commands?.register('finpulse.toggle-stealth', async () => {
+    await writeSettings({ stealthMode: !settings.stealthMode })
+    return { ok: true, stealthMode: settings.stealthMode }
+  })
+
+  await loadPersistedState()
+  orca.settings?.onDidChange?.((change) => {
+    void (async () => {
+      try {
+        settings = normalizeSettings(await orca.settings!.get())
+        restartPolling()
+        await updateStatusBars()
+        orca.panels?.post?.('finpulse.quotesUpdated', buildSnapshot())
+      } catch (err) {
+        log(`settings.onDidChange failed (${change.key}): ${String(err)}`)
+      }
+    })()
+  })
+  await updateStatusBars()
+  void refreshQuotes().catch((err) => log(`initial fetch failed: ${String(err)}`))
+  restartPolling()
+  log('FinPulse worker activated')
+}
+
+export async function deactivate(): Promise<void> {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
