@@ -29,6 +29,14 @@ export interface Instrument {
   region?: GlobalRegion
 }
 
+export interface InstrumentSuggestion {
+  symbol: string
+  name: string
+  market: MarketType
+  exchange: string
+  source: 'remote' | 'local'
+}
+
 export interface Quote {
   id: string
   code: string

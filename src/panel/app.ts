@@ -3,6 +3,7 @@ import type {
   GlobalRegion,
   IndicatorSummary,
   Instrument,
+  InstrumentSuggestion,
   KlineInterval,
   KlinePayload,
   MarketType,
@@ -42,11 +43,15 @@ const ICON_PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`
 
 let snapshot: SnapshotPayload | null = null
+let loading = true
 let mainView: 'chart' | 'global' = 'chart'
 let mobileTab: 'watchlist' | 'chart' | 'global' = 'watchlist'
 let activeFilter: 'ALL' | MarketType = 'ALL'
 let activeInterval: KlineInterval = '1d'
 const activeIndicators = new Set<string>(['MA', 'VOL', 'MACD'])
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+let suggestions: InstrumentSuggestion[] = []
 
 let chart: Chart | null = null
 const subPaneIds = new Map<string, string>()
@@ -178,10 +183,12 @@ function renderWatchlist(): void {
       ? snapshot.watchlist.items
       : snapshot.watchlist.items.filter((i) => i.market === activeFilter)
 
-  document.getElementById('watchlist-count')!.textContent = String(items.length)
+  document.getElementById('watchlist-count')!.textContent = loading ? '…' : String(items.length)
 
   if (items.length === 0) {
-    container.innerHTML = `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`
+    container.innerHTML = loading
+      ? `<div class="tv-list-loading"><span class="tv-spinner"></span><span>正在同步自选与行情…</span></div>`
+      : `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`
     return
   }
 
@@ -191,31 +198,118 @@ function renderWatchlist(): void {
       const dir = directionClass(q?.changePercent)
       const isSelected = snapshot!.watchlist.selectedId === inst.id
       const isPinned = snapshot!.watchlist.pinnedIds.includes(inst.id)
+      const changeText = q
+        ? `${fmtSigned(q.change)} · ${fmtSigned(q.changePercent, '%')}`
+        : '等待行情'
 
       return `
-        <div class="tv-wl-row ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}">
-          <div class="tv-wl-info">
-            <div class="tv-wl-name-line">
-              ${isPinned ? '<span class="tv-wl-pin-dot" title="已钉选到底部状态栏"></span>' : ''}
-              <span class="tv-wl-name">${escapeHtml(stealth ? inst.code : inst.name)}</span>
+        <article class="tv-stock-card ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}">
+          <div class="tv-stock-main">
+            <div class="tv-wl-info">
+              <div class="tv-wl-name-line">
+                ${isPinned ? '<span class="tv-wl-pin-dot" title="已钉选到底部状态栏"></span>' : ''}
+                <span class="tv-wl-name">${escapeHtml(stealth ? inst.code : inst.name)}</span>
+              </div>
+              <div class="tv-wl-sub num">
+                <span>${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</span>
+                ${isPinned ? '<span class="tv-stock-badge">底部</span>' : ''}
+              </div>
             </div>
-            <div class="tv-wl-sub num">${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</div>
+
+            <div class="tv-stock-quote num">
+              <span class="tv-wl-price">${fmtPrice(q?.price)}</span>
+              <span class="tv-wl-pct pill-${dir}">${fmtSigned(q?.changePercent, '%')}</span>
+            </div>
           </div>
 
-          <div class="tv-wl-price num">${fmtPrice(q?.price)}</div>
-
-          <div class="tv-wl-pct-wrap num">
-            <span class="tv-wl-pct pill-${dir}">${fmtSigned(q?.changePercent, '%')}</span>
+          <div class="tv-stock-foot">
+            <span class="tv-stock-change num is-${dir}">${changeText}</span>
+            <div class="tv-stock-actions">
+              <button class="tv-op-btn ${isPinned ? 'pinned' : ''}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? '取消底部钉选' : '钉选到底部状态栏'}">${ICON_PIN}</button>
+              <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
+            </div>
           </div>
-
-          <div class="tv-wl-hover-ops">
-            <button class="tv-op-btn ${isPinned ? 'pinned' : ''}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? '取消底部钉选' : '钉选到底部状态栏'}">${ICON_PIN}</button>
-            <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
-          </div>
-        </div>
+        </article>
       `
     })
     .join('')
+}
+
+function hideSearchSuggestions(): void {
+  const el = document.getElementById('search-suggestions')
+  const input = document.getElementById('add-input')
+  if (el) el.classList.add('hidden')
+  input?.setAttribute('aria-expanded', 'false')
+}
+
+function renderSearchSuggestions(): void {
+  const input = document.getElementById('add-input') as HTMLInputElement | null
+  const el = document.getElementById('search-suggestions')
+  if (!input || !el) return
+  if (suggestions.length === 0) {
+    hideSearchSuggestions()
+    return
+  }
+  el.innerHTML = suggestions
+    .map(
+      (item, index) => `
+        <button type="button" class="tv-suggestion" role="option" data-suggestion-index="${index}">
+          <span class="tv-suggestion-main">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span class="num">${escapeHtml(item.symbol)}</span>
+          </span>
+          <span class="tv-suggestion-market">${escapeHtml(item.exchange)}</span>
+        </button>
+      `
+    )
+    .join('')
+  el.classList.remove('hidden')
+  input.setAttribute('aria-expanded', 'true')
+}
+
+function requestSuggestions(query: string): void {
+  if (searchTimer) clearTimeout(searchTimer)
+  if (query.trim().length === 0) {
+    suggestions = []
+    renderSearchSuggestions()
+    return
+  }
+  searchTimer = setTimeout(() => {
+    const seq = ++searchSeq
+    void callWorker<{ suggestions: InstrumentSuggestion[] }>('finpulse.searchSymbols', {
+      query,
+    })
+      .then((result) => {
+        if (seq !== searchSeq) return
+        suggestions = result.suggestions ?? []
+        renderSearchSuggestions()
+      })
+      .catch(() => {
+        if (seq === searchSeq) {
+          suggestions = []
+          hideSearchSuggestions()
+        }
+      })
+  }, 180)
+}
+
+async function chooseSuggestion(index: number): Promise<void> {
+  const suggestion = suggestions[index]
+  if (!suggestion) return
+  const input = document.getElementById('add-input') as HTMLInputElement
+  const errEl = document.getElementById('add-error')!
+  errEl.classList.add('hidden')
+  try {
+    snapshot = await callWorker<SnapshotPayload>('finpulse.addSuggestion', { suggestion })
+    input.value = ''
+    suggestions = []
+    hideSearchSuggestions()
+    renderAll()
+    await loadChartData()
+  } catch (err) {
+    errEl.textContent = err instanceof Error ? err.message : String(err)
+    errEl.classList.remove('hidden')
+  }
 }
 
 function renderGlobal(): void {
@@ -604,6 +698,44 @@ function bindEvents(): void {
     }
   })
 
+  const addInput = document.getElementById('add-input') as HTMLInputElement
+  addInput.addEventListener('input', () => requestSuggestions(addInput.value))
+  addInput.addEventListener('focus', () => {
+    if (suggestions.length > 0) renderSearchSuggestions()
+  })
+  addInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!document.querySelector('.tv-search-suggestions')?.matches(':hover')) {
+        hideSearchSuggestions()
+      }
+    }, 120)
+  })
+  addInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      suggestions = []
+      hideSearchSuggestions()
+      return
+    }
+    if (e.key === 'Enter' && suggestions.length > 0) {
+      e.preventDefault()
+      void chooseSuggestion(0)
+    }
+  })
+  document.getElementById('search-suggestions')!.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+  })
+  document.getElementById('search-suggestions')!.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-suggestion-index]')
+    if (!button) return
+    void chooseSuggestion(Number(button.getAttribute('data-suggestion-index')))
+  })
+  document.addEventListener('click', (e) => {
+    const target = e.target as Node
+    if (!document.querySelector('.tv-search')?.contains(target) && !document.getElementById('search-suggestions')?.contains(target)) {
+      hideSearchSuggestions()
+    }
+  })
+
   document.getElementById('watchlist-rows')!.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement
     const actionBtn = target.closest<HTMLButtonElement>('[data-action]')
@@ -620,7 +752,7 @@ function bindEvents(): void {
       return
     }
 
-    const row = target.closest<HTMLElement>('.tv-wl-row')
+    const row = target.closest<HTMLElement>('.tv-stock-card')
     if (row) {
       await selectInstrument(row.getAttribute('data-id')!)
     }
@@ -714,14 +846,24 @@ async function bootstrap(): Promise<void> {
   onThemeChange(() => applyChartStyles())
   onWorkerQuotes((fresh) => {
     snapshot = fresh
+    loading = false
     renderAll()
   })
 
-  snapshot = await callWorker<SnapshotPayload>('finpulse.getSnapshot')
+  loading = true
   renderAll()
-  if (window.innerWidth >= 760) {
-    setMainView('chart')
-    await loadChartData()
+  try {
+    snapshot = await callWorker<SnapshotPayload>('finpulse.getSnapshot')
+    loading = false
+    renderAll()
+    if (window.innerWidth >= 760) {
+      setMainView('chart')
+      await loadChartData()
+    }
+  } catch (err) {
+    loading = false
+    const el = document.getElementById('watchlist-rows')!
+    el.innerHTML = `<div class="tv-list-loading">行情加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`
   }
 }
 

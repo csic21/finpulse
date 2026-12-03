@@ -4,6 +4,12 @@ import { DEFAULT_WATCHLIST, parseUserSymbol } from '../src/shared/catalog.ts'
 import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
 import { normalizeSettings } from '../src/shared/settings.ts'
 import {
+  dedupeSuggestions,
+  localSearchInstruments,
+  parseTencentSearch,
+  suggestionToInstrument,
+} from '../src/shared/search.ts'
+import {
   MAX_STATUS_BAR_TEXT_LENGTH,
   MAX_STATUS_BAR_TOOLTIP_LENGTH,
   buildMacroStatusBar,
@@ -225,4 +231,30 @@ test('状态栏遵守 Orca 的文本与 Tooltip 长度上限', () => {
   const longPrimary = buildPrimaryStatusBar(longWatchlist, [], longQuotes, settings, 0)
   assert.ok(Array.from(longPrimary.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
   assert.match(longPrimary.tooltip, /…另有/)
+})
+
+test('搜索解析支持拼音联想与交易所前缀代码', async () => {
+  const raw = 'v_hint="sz~002594~\\u6bd4\\u4e9a\\u8fea~byd~GP-A^hk~01211~\\u6bd4\\u4e9a\\u8fea\\u80a1\\u4efd~bydgf~GP"'
+  const results = parseTencentSearch(raw)
+  assert.equal(results[0]?.symbol, 'sz002594')
+  assert.equal(results[0]?.name, '比亚迪')
+  assert.equal(results[1]?.symbol, 'hk01211')
+
+  const instrument = suggestionToInstrument(results[0])
+  assert.equal(instrument.code, '002594')
+  assert.equal(instrument.id, 'CN:sz002594')
+  assert.equal(instrument.name, '比亚迪')
+
+  const local = localSearchInstruments('by')
+  assert.equal(local[0]?.name, '比亚迪')
+  assert.equal(localSearchInstruments('比亚')[0]?.name, '比亚迪')
+
+  const deduped = dedupeSuggestions([
+    localSearchInstruments('by')[0],
+    results[0],
+    results[1],
+  ])
+  assert.equal(deduped.length, 2)
+  assert.equal(deduped[0]?.symbol, 'CN:sz002594')
+  assert.equal(deduped[1]?.symbol, 'hk01211')
 })

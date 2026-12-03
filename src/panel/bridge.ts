@@ -1,7 +1,9 @@
 import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
 import { summarizeIndicators } from '../shared/indicators.ts'
+import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '../shared/search.ts'
 import type {
   Instrument,
+  InstrumentSuggestion,
   KlineBar,
   KlineInterval,
   KlinePayload,
@@ -257,6 +259,24 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
         previewState.watchlist.selectedId = parsed.id
         previewState.quotes = buildMockQuotes()
       }
+      return structuredClone(previewState) as T
+    }
+
+    case 'finpulse.searchSymbols': {
+      return {
+        suggestions: dedupeSuggestions(await searchInstruments(String(input?.query || ''))),
+      } as T
+    }
+
+    case 'finpulse.addSuggestion': {
+      const suggestion = input?.suggestion as InstrumentSuggestion
+      if (!suggestion) throw new Error('缺少搜索候选')
+      const parsed = suggestionToInstrument(suggestion)
+      if (!previewState.watchlist.items.some((i) => i.id === parsed.id)) {
+        previewState.watchlist.items = [parsed, ...previewState.watchlist.items]
+      }
+      previewState.watchlist.selectedId = parsed.id
+      previewState.quotes = buildMockQuotes()
       return structuredClone(previewState) as T
     }
 

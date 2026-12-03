@@ -13415,6 +13415,218 @@
 			trendLabel
 		};
 	}
+	// src/shared/search.ts
+	const SEARCH_URL = "https://smartbox.gtimg.cn/s3/";
+	function decodeUnicodeEscapes(value) {
+		return value.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+	}
+	function decodeName(value) {
+		return decodeUnicodeEscapes(value).replace(/\s+/g, " ").trim();
+	}
+	function exchangeLabel(marketType, market) {
+		if (marketType === "us_med") return "美股";
+		if (marketType === "ZS") return "指数";
+		if (marketType === "KJ" || marketType === "KJ-CX") return "基金";
+		if (marketType.startsWith("GP-A")) return "A股";
+		switch (market) {
+			case "CN": return "A股";
+			case "HK": return "港股";
+			case "US": return "美股";
+			case "COMMODITY": return "商品";
+			default: return "指数";
+		}
+	}
+	function marketFromTencent(type, code) {
+		if (type === "zs") return "INDEX";
+		if (type === "us" || type === "us_med") return "US";
+		if (type === "hk") return "HK";
+		if (type === "sh" || type === "sz" || type === "bj") return "CN";
+		if (/^[a-z]{1,5}$/i.test(code) && /\.(N|OQ|AM|PS|P)$/i.test(code)) return "US";
+		return "CN";
+	}
+	function normalizeSymbol(marketType, code) {
+		if (marketType === "sh" || marketType === "sz" || marketType === "bj") return `${marketType}${code}`;
+		if (marketType === "hk") return `hk${code}`;
+		return code;
+	}
+	function marketTypeLabel(marketType, fallback) {
+		if (marketType === "sh") return "上交所";
+		if (marketType === "sz") return "深交所";
+		if (marketType === "bj") return "北交所";
+		if (marketType === "hk") return "港股";
+		if (marketType === "us") return "美股";
+		if (marketType === "us_med") return "美股";
+		if (marketType === "zs") return "指数";
+		return fallback;
+	}
+	function parseTencentSearch(payload) {
+		const match = decodeUnicodeEscapes(payload).match(/v_hint="([^"]*)"/);
+		if (!match?.[1]) return [];
+		const suggestions = [];
+		for (const raw of match[1].split("^")) {
+			const fields = raw.split("~");
+			if (fields.length < 4) continue;
+			const [marketType, code, rawName] = fields;
+			const name = decodeName(rawName);
+			if (!code || !name) continue;
+			if (marketType === "jj") continue;
+			const market = marketFromTencent(marketType, code);
+			suggestions.push({
+				symbol: normalizeSymbol(marketType, code),
+				name: marketType === "us_med" ? `${name} (${exchangeLabel(marketType, market)})` : name,
+				market,
+				exchange: marketTypeLabel(marketType, exchangeLabel(marketType, market)),
+				source: "remote"
+			});
+		}
+		return suggestions;
+	}
+	function localSuggestions(query) {
+		const normalized = query.trim().toLowerCase();
+		if (!normalized) return [];
+		const all = [
+			...DEFAULT_WATCHLIST,
+			...GLOBAL_INSTRUMENTS,
+			{
+				id: "CN:sz002594",
+				code: "002594",
+				name: "比亚迪",
+				market: "CN",
+				tencentSymbol: "sz002594",
+				eastmoneySecId: "0.002594",
+				yahooSymbol: "002594.SZ",
+				currency: "CNY",
+				aliases: [
+					"byd",
+					"biyadi",
+					"比亚"
+				]
+			}
+		];
+		const seen = /* @__PURE__ */ new Set();
+		return all.filter((item) => {
+			return `${item.code} ${item.name} ${item.id} ${(item.aliases ?? []).join(" ")}`.toLowerCase().includes(normalized);
+		}).filter((item) => {
+			if (seen.has(item.id)) return false;
+			seen.add(item.id);
+			return true;
+		}).slice(0, 8).map((item) => ({
+			symbol: item.id,
+			name: item.name,
+			market: item.market,
+			exchange: item.market === "CN" ? "A股" : item.market === "HK" ? "港股" : item.market === "US" ? "美股" : item.market === "COMMODITY" ? "商品" : "指数",
+			source: "local"
+		}));
+	}
+	async function searchInstruments(query) {
+		const trimmed = query.trim();
+		if (!trimmed) return [];
+		const local = localSuggestions(trimmed);
+		const url = `${SEARCH_URL}?v=2&q=${encodeURIComponent(trimmed)}&t=all&c=1&s=0`;
+		let remote = [];
+		try {
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), 5e3);
+			const response = await fetch(url, {
+				signal: controller.signal,
+				headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" }
+			}).finally(() => clearTimeout(timer));
+			if (response.ok) remote = parseTencentSearch(await response.text());
+		} catch {}
+		const seen = /* @__PURE__ */ new Set();
+		const merged = [];
+		for (const item of [...local, ...remote]) {
+			const key = `${item.market}:${item.symbol}`.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			merged.push(item);
+			if (merged.length >= 12) break;
+		}
+		return merged;
+	}
+	function suggestionToInstrument(suggestion) {
+		const canonicalPrefix = suggestion.symbol.match(/^(CN|HK|US|IDX|COMMODITY):(.+)$/i);
+		if (canonicalPrefix) {
+			const prefix = canonicalPrefix[1].toUpperCase();
+			if (prefix === "CN") {
+				const parsed = parseUserSymbol(canonicalPrefix[2], suggestion.name);
+				if (parsed) return parsed;
+			}
+			if (prefix === "HK") {
+				const parsed = parseUserSymbol(canonicalPrefix[2], suggestion.name);
+				if (parsed) return parsed;
+			}
+			if (prefix === "US") {
+				const code = canonicalPrefix[2].toUpperCase();
+				return {
+					id: `US:${code}`,
+					code,
+					name: suggestion.name,
+					market: "US",
+					yahooSymbol: code,
+					currency: "USD"
+				};
+			}
+		}
+		const canonical = parseUserSymbol(suggestion.symbol, suggestion.name);
+		if (canonical) return canonical;
+		if (suggestion.market === "CN") {
+			const prefixed = suggestion.symbol.match(/^(sh|sz|bj)(\d{6})$/i);
+			if (prefixed) return {
+				id: `CN:${prefixed[1].toLowerCase()}${prefixed[2]}`,
+				code: prefixed[2],
+				name: suggestion.name,
+				market: "CN",
+				tencentSymbol: `${prefixed[1].toLowerCase()}${prefixed[2]}`,
+				eastmoneySecId: `${prefixed[1].toLowerCase() === "sh" ? "1" : "0"}.${prefixed[2]}`,
+				yahooSymbol: `${prefixed[2]}${prefixed[1].toLowerCase() === "sh" ? ".SS" : ".SZ"}`,
+				currency: "CNY"
+			};
+		}
+		if (suggestion.market === "HK") {
+			const prefixed = suggestion.symbol.match(/^hk(\d{4,5})$/i);
+			if (prefixed) {
+				const code = prefixed[1].padStart(5, "0");
+				return {
+					id: `HK:${code}`,
+					code,
+					name: suggestion.name,
+					market: "HK",
+					tencentSymbol: `hk${code}`,
+					yahooSymbol: `${code.replace(/^0/, "")}.HK`,
+					currency: "HKD"
+				};
+			}
+		}
+		const parsed = parseUserSymbol(suggestion.symbol, suggestion.name);
+		if (parsed) return parsed;
+		if (suggestion.market === "US") return {
+			id: `US:${suggestion.symbol.toUpperCase()}`,
+			code: suggestion.symbol.toUpperCase(),
+			name: suggestion.name,
+			market: "US",
+			yahooSymbol: suggestion.symbol.toUpperCase(),
+			currency: "USD"
+		};
+		return {
+			id: `${suggestion.market}:${suggestion.symbol}`,
+			code: suggestion.symbol,
+			name: suggestion.name,
+			market: suggestion.market,
+			yahooSymbol: suggestion.symbol,
+			currency: "USD"
+		};
+	}
+	/** Use the resolved Instrument id so local Chinese hits and remote pinyin hits do not repeat. */
+	function dedupeSuggestions(items) {
+		const seen = /* @__PURE__ */ new Set();
+		return items.filter((item) => {
+			const key = suggestionToInstrument(item).id;
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+	}
 	// src/panel/bridge.ts
 	function isRunningInOrca() {
 		return Boolean(window.orca?.plugin?.request);
@@ -13612,6 +13824,16 @@
 				}
 				return structuredClone(previewState);
 			}
+			case "finpulse.searchSymbols": return { suggestions: dedupeSuggestions(await searchInstruments(String(input?.query || ""))) };
+			case "finpulse.addSuggestion": {
+				const suggestion = input?.suggestion;
+				if (!suggestion) throw new Error("缺少搜索候选");
+				const parsed = suggestionToInstrument(suggestion);
+				if (!previewState.watchlist.items.some((i) => i.id === parsed.id)) previewState.watchlist.items = [parsed, ...previewState.watchlist.items];
+				previewState.watchlist.selectedId = parsed.id;
+				previewState.quotes = buildMockQuotes();
+				return structuredClone(previewState);
+			}
 			case "finpulse.removeSymbol": {
 				const id = String(input?.id || "");
 				previewState.watchlist.items = previewState.watchlist.items.filter((i) => i.id !== id);
@@ -13692,6 +13914,7 @@
 	const ICON_PIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
 	const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
 	let snapshot = null;
+	let loading = true;
 	let mainView = "chart";
 	let mobileTab = "watchlist";
 	let activeFilter = "ALL";
@@ -13701,6 +13924,9 @@
 		"VOL",
 		"MACD"
 	]);
+	let searchTimer = null;
+	let searchSeq = 0;
+	let suggestions = [];
 	let chart = null;
 	const subPaneIds = /* @__PURE__ */ new Map();
 	function fmtPrice(v) {
@@ -13809,9 +14035,9 @@
 		const stealth = isStealth();
 		const container = document.getElementById("watchlist-rows");
 		const items = activeFilter === "ALL" ? snapshot.watchlist.items : snapshot.watchlist.items.filter((i) => i.market === activeFilter);
-		document.getElementById("watchlist-count").textContent = String(items.length);
+		document.getElementById("watchlist-count").textContent = loading ? "…" : String(items.length);
 		if (items.length === 0) {
-			container.innerHTML = `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`;
+			container.innerHTML = loading ? `<div class="tv-list-loading"><span class="tv-spinner"></span><span>正在同步自选与行情…</span></div>` : `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`;
 			return;
 		}
 		container.innerHTML = items.map((inst) => {
@@ -13819,29 +14045,102 @@
 			const dir = directionClass(q?.changePercent);
 			const isSelected = snapshot.watchlist.selectedId === inst.id;
 			const isPinned = snapshot.watchlist.pinnedIds.includes(inst.id);
+			const changeText = q ? `${fmtSigned(q.change)} · ${fmtSigned(q.changePercent, "%")}` : "等待行情";
 			return `
-        <div class="tv-wl-row ${isSelected ? "selected" : ""}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}">
-          <div class="tv-wl-info">
-            <div class="tv-wl-name-line">
-              ${isPinned ? "<span class=\"tv-wl-pin-dot\" title=\"已钉选到底部状态栏\"></span>" : ""}
-              <span class="tv-wl-name">${escapeHtml(stealth ? inst.code : inst.name)}</span>
+        <article class="tv-stock-card ${isSelected ? "selected" : ""}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}">
+          <div class="tv-stock-main">
+            <div class="tv-wl-info">
+              <div class="tv-wl-name-line">
+                ${isPinned ? "<span class=\"tv-wl-pin-dot\" title=\"已钉选到底部状态栏\"></span>" : ""}
+                <span class="tv-wl-name">${escapeHtml(stealth ? inst.code : inst.name)}</span>
+              </div>
+              <div class="tv-wl-sub num">
+                <span>${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</span>
+                ${isPinned ? "<span class=\"tv-stock-badge\">底部</span>" : ""}
+              </div>
             </div>
-            <div class="tv-wl-sub num">${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</div>
+
+            <div class="tv-stock-quote num">
+              <span class="tv-wl-price">${fmtPrice(q?.price)}</span>
+              <span class="tv-wl-pct pill-${dir}">${fmtSigned(q?.changePercent, "%")}</span>
+            </div>
           </div>
 
-          <div class="tv-wl-price num">${fmtPrice(q?.price)}</div>
-
-          <div class="tv-wl-pct-wrap num">
-            <span class="tv-wl-pct pill-${dir}">${fmtSigned(q?.changePercent, "%")}</span>
+          <div class="tv-stock-foot">
+            <span class="tv-stock-change num is-${dir}">${changeText}</span>
+            <div class="tv-stock-actions">
+              <button class="tv-op-btn ${isPinned ? "pinned" : ""}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? "取消底部钉选" : "钉选到底部状态栏"}">${ICON_PIN}</button>
+              <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
+            </div>
           </div>
-
-          <div class="tv-wl-hover-ops">
-            <button class="tv-op-btn ${isPinned ? "pinned" : ""}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? "取消底部钉选" : "钉选到底部状态栏"}">${ICON_PIN}</button>
-            <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
-          </div>
-        </div>
+        </article>
       `;
 		}).join("");
+	}
+	function hideSearchSuggestions() {
+		const el = document.getElementById("search-suggestions");
+		const input = document.getElementById("add-input");
+		if (el) el.classList.add("hidden");
+		input?.setAttribute("aria-expanded", "false");
+	}
+	function renderSearchSuggestions() {
+		const input = document.getElementById("add-input");
+		const el = document.getElementById("search-suggestions");
+		if (!input || !el) return;
+		if (suggestions.length === 0) {
+			hideSearchSuggestions();
+			return;
+		}
+		el.innerHTML = suggestions.map((item, index) => `
+        <button type="button" class="tv-suggestion" role="option" data-suggestion-index="${index}">
+          <span class="tv-suggestion-main">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span class="num">${escapeHtml(item.symbol)}</span>
+          </span>
+          <span class="tv-suggestion-market">${escapeHtml(item.exchange)}</span>
+        </button>
+      `).join("");
+		el.classList.remove("hidden");
+		input.setAttribute("aria-expanded", "true");
+	}
+	function requestSuggestions(query) {
+		if (searchTimer) clearTimeout(searchTimer);
+		if (query.trim().length === 0) {
+			suggestions = [];
+			renderSearchSuggestions();
+			return;
+		}
+		searchTimer = setTimeout(() => {
+			const seq = ++searchSeq;
+			callWorker("finpulse.searchSymbols", { query }).then((result) => {
+				if (seq !== searchSeq) return;
+				suggestions = result.suggestions ?? [];
+				renderSearchSuggestions();
+			}).catch(() => {
+				if (seq === searchSeq) {
+					suggestions = [];
+					hideSearchSuggestions();
+				}
+			});
+		}, 180);
+	}
+	async function chooseSuggestion(index) {
+		const suggestion = suggestions[index];
+		if (!suggestion) return;
+		const input = document.getElementById("add-input");
+		const errEl = document.getElementById("add-error");
+		errEl.classList.add("hidden");
+		try {
+			snapshot = await callWorker("finpulse.addSuggestion", { suggestion });
+			input.value = "";
+			suggestions = [];
+			hideSearchSuggestions();
+			renderAll();
+			await loadChartData();
+		} catch (err) {
+			errEl.textContent = err instanceof Error ? err.message : String(err);
+			errEl.classList.remove("hidden");
+		}
 	}
 	function renderGlobal() {
 		if (!snapshot) return;
@@ -14222,6 +14521,39 @@
 				errEl.classList.remove("hidden");
 			}
 		});
+		const addInput = document.getElementById("add-input");
+		addInput.addEventListener("input", () => requestSuggestions(addInput.value));
+		addInput.addEventListener("focus", () => {
+			if (suggestions.length > 0) renderSearchSuggestions();
+		});
+		addInput.addEventListener("blur", () => {
+			setTimeout(() => {
+				if (!document.querySelector(".tv-search-suggestions")?.matches(":hover")) hideSearchSuggestions();
+			}, 120);
+		});
+		addInput.addEventListener("keydown", (e) => {
+			if (e.key === "Escape") {
+				suggestions = [];
+				hideSearchSuggestions();
+				return;
+			}
+			if (e.key === "Enter" && suggestions.length > 0) {
+				e.preventDefault();
+				chooseSuggestion(0);
+			}
+		});
+		document.getElementById("search-suggestions").addEventListener("mousedown", (e) => {
+			e.preventDefault();
+		});
+		document.getElementById("search-suggestions").addEventListener("click", (e) => {
+			const button = e.target.closest("[data-suggestion-index]");
+			if (!button) return;
+			chooseSuggestion(Number(button.getAttribute("data-suggestion-index")));
+		});
+		document.addEventListener("click", (e) => {
+			const target = e.target;
+			if (!document.querySelector(".tv-search")?.contains(target) && !document.getElementById("search-suggestions")?.contains(target)) hideSearchSuggestions();
+		});
 		document.getElementById("watchlist-rows").addEventListener("click", async (e) => {
 			const target = e.target;
 			const actionBtn = target.closest("[data-action]");
@@ -14234,7 +14566,7 @@
 				renderAll();
 				return;
 			}
-			const row = target.closest(".tv-wl-row");
+			const row = target.closest(".tv-stock-card");
 			if (row) await selectInstrument(row.getAttribute("data-id"));
 		});
 		document.getElementById("global-groups").addEventListener("click", (e) => {
@@ -14306,13 +14638,23 @@
 		onThemeChange(() => applyChartStyles());
 		onWorkerQuotes((fresh) => {
 			snapshot = fresh;
+			loading = false;
 			renderAll();
 		});
-		snapshot = await callWorker("finpulse.getSnapshot");
+		loading = true;
 		renderAll();
-		if (window.innerWidth >= 760) {
-			setMainView("chart");
-			await loadChartData();
+		try {
+			snapshot = await callWorker("finpulse.getSnapshot");
+			loading = false;
+			renderAll();
+			if (window.innerWidth >= 760) {
+				setMainView("chart");
+				await loadChartData();
+			}
+		} catch (err) {
+			loading = false;
+			const el = document.getElementById("watchlist-rows");
+			el.innerHTML = `<div class="tv-list-loading">行情加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`;
 		}
 	}
 	bootstrap();

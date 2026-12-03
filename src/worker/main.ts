@@ -1,6 +1,7 @@
 import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
 import { summarizeIndicators } from '../shared/indicators.ts'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../shared/settings.ts'
+import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '../shared/search.ts'
 import type {
   Instrument,
   KlineInterval,
@@ -76,8 +77,20 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       const savedWatchlist = (await orca.host.call('storage.get', {
         key: STORAGE_WATCHLIST_KEY,
       })) as { value?: WatchlistState } | null
-      if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items)) {
+      if (
+        savedWatchlist?.value &&
+        Array.isArray(savedWatchlist.value.items) &&
+        savedWatchlist.value.items.length > 0
+      ) {
         watchlistState = savedWatchlist.value
+      }
+      if (
+        savedWatchlist?.value &&
+        Array.isArray(savedWatchlist.value.items) &&
+        savedWatchlist.value.items.length === 0
+      ) {
+        log('recovering empty watchlist with defaults')
+        watchlistState = { ...DEFAULT_WATCHLIST_STATE }
       }
     } catch {
       log('using default watchlist state')
@@ -241,6 +254,25 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       throw new Error(`无法识别的代码格式：${raw}（示例：600519、00700、NVDA、GC=F、CL=F）`)
     }
     if (!watchlistState.items.some((i) => i.id === parsed.id)) {
+      watchlistState.items = [parsed, ...watchlistState.items]
+    }
+    watchlistState.selectedId = parsed.id
+    await saveWatchlist()
+    return await refreshQuotes()
+  })
+
+  registerHandler('finpulse.searchSymbols', async (input) => {
+    const query = String(input.query || '')
+    return { suggestions: dedupeSuggestions(await searchInstruments(query)) }
+  })
+
+  registerHandler('finpulse.addSuggestion', async (input) => {
+    const suggestion = input.suggestion as Parameters<typeof suggestionToInstrument>[0]
+    if (!suggestion || typeof suggestion !== 'object') {
+      throw new Error('缺少搜索候选')
+    }
+    const parsed = suggestionToInstrument(suggestion)
+    if (!watchlistState.items.some((item) => item.id === parsed.id)) {
       watchlistState.items = [parsed, ...watchlistState.items]
     }
     watchlistState.selectedId = parsed.id

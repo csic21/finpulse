@@ -57,11 +57,15 @@
             id="add-input"
             class="tv-search-input"
             type="text"
-            placeholder="添加代码 600519 / NVDA / GC=F"
+            placeholder="搜索代码 / 名称 / 拼音，如 by、比亚、茅台"
             autocomplete="off"
+            aria-autocomplete="list"
+            aria-controls="search-suggestions"
+            aria-expanded="false"
           />
           <button type="submit" class="tv-search-btn">+</button>
         </form>
+        <div id="search-suggestions" class="tv-search-suggestions hidden" role="listbox"></div>
         <div id="add-error" class="tv-error hidden"></div>
 
         <div id="market-filters" class="tv-filter-bar">
@@ -74,11 +78,9 @@
         </div>
 
         <div class="tv-list-header">
-          <span>名称 / 代码</span>
-          <span class="text-right">最新价</span>
-          <span class="text-right">涨跌幅</span>
+          <span>自选行情</span>
+          <span class="text-right">最新 / 涨跌</span>
         </div>
-
         <div id="watchlist-rows" class="tv-list-body"></div>
       </aside>
 

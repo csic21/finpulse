@@ -5,6 +5,7 @@
 ## 核心功能
 
 * **底部状态栏实时盯盘**：支持双槽位常驻（主槽位显示钉选标的或自选轮播，副槽位显示黄金/原油与核心大盘），鼠标悬停展开全量自选 Tooltip，单击一键切换。
+* **卡片式自选与智能搜索**：自选标的以数据卡片展示，支持代码、中文名称和拼音联想（如 `by` / `比亚` / `byd`），点选候选即可加入并切换。
 * **K 线图与技术指标**：基于 [KLineChart](https://klinecharts.com/)，支持 `5分 / 15分 / 60分 / 日K / 周K / 月K`，内置 **MA(5/10/20/60)**、**VOL**、**MACD(12,26,9)**、**KDJ(9,3,3)** 与实时技术面信号速读。
 * **多市场自选管理**：支持输入代码快捷添加（如 `600519`、`00700`、`NVDA`、`GC=F`、`CL=F`、`^GSPC`），一键钉选到底部。
 * **全球大盘 & 黄金原油看板**：分块展示黄金/原油、亚太/美洲/欧洲指数、VIX 恐慌指数与美元指数。
@@ -66,14 +67,14 @@ FinPulse 是 Orca 的 `trusted-worker` 插件：它会运行自己的 Node.js �
    或在终端执行：
 
    ```bash
-   orca plugin install csic21/finpulse@v0.1.0
+   orca plugin install csic21/finpulse@v0.1.1
    ```
 
 3. 安装结果应显示 publisher `csic21` 与仓库 `finpulse`。如果提示 `approval_required`（退出码 3），按 Orca 给出的 `--approve <fingerprint>` 命令重新执行；这个指纹绑定当前版本、文件与权限，不能预先写死。
 4. 打开 **Settings → Plugins** 中的 FinPulse，先确认设置，再点击 **显示 FinPulse 面板**（或运行 `orca plugin open csic21.finpulse --panel market-board`）。
 5. 需要底部盯盘时，在命令面板运行 `FinPulse: 切换底部显示标的`，或直接在面板内钉选标的。
 
-安装走 Git Tag，Orca 会固定安装到 `v0.1.0` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
+安装走 Git Tag，Orca 会固定安装到 `v0.1.1` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
 
 ## 发布新版本
 
