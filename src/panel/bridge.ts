@@ -1,7 +1,9 @@
 import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
 import { summarizeIndicators } from '../shared/indicators.ts'
 import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '../shared/search.ts'
+import { parseBoardDocument, serializeBoardDocument } from '../shared/board.ts'
 import type {
+  BoardDocument,
   Instrument,
   InstrumentSuggestion,
   KlineBar,
@@ -11,6 +13,21 @@ import type {
   Quote,
   SnapshotPayload,
 } from '../shared/types.ts'
+
+interface EditorContent {
+  kind: 'text' | 'bytes'
+  text?: string
+  bytes?: ArrayBuffer
+}
+
+export interface BoardDocumentSession {
+  readonly value: BoardDocument
+  readonly readOnly: boolean
+  change(next: BoardDocument): void
+  flush(): Promise<void>
+  onReplace(handler: (value: BoardDocument) => void): { dispose(): void }
+  dispose(): void
+}
 
 interface OrcaFrameApi {
   plugin?: {
@@ -22,6 +39,20 @@ interface OrcaFrameApi {
     on?: (event: string, cb: (payload: unknown) => void) => () => void
   }
   on?: (event: string, cb: (payload: unknown) => void) => () => void
+  document?: {
+    session<T>(options: {
+      decode: (content: EditorContent) => T
+      encode: (value: T) => EditorContent
+      merge: (base: T, outside: T, mine: T) => T
+    }): Promise<{
+      readonly value: T
+      readonly readOnly: boolean
+      change(next: T): void
+      flush(): Promise<void>
+      onReplace(handler: (value: T) => void): { dispose(): void }
+      dispose(): void
+    }>
+  }
 }
 
 declare global {
@@ -32,6 +63,33 @@ declare global {
 
 export function isRunningInOrca(): boolean {
   return Boolean(window.orca?.plugin?.request)
+}
+
+export function isEditorSurface(): boolean {
+  return Boolean(window.orca?.document?.session)
+}
+
+export function onDocumentVisibility(cb: () => void): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') cb()
+  })
+}
+
+export async function openBoardDocument(): Promise<BoardDocumentSession | null> {
+  const api = window.orca?.document
+  if (!api?.session) return null
+
+  return api.session<BoardDocument>({
+    decode: (content) =>
+      content.kind === 'text' && typeof content.text === 'string'
+        ? parseBoardDocument(content.text)
+        : parseBoardDocument(''),
+    encode: (value) => ({
+      kind: 'text',
+      text: serializeBoardDocument(value),
+    }),
+    merge: (_base, outside) => outside,
+  })
 }
 
 /** 脱离 Orca 独立在浏览器打开 panel/index.html 时的演示数据兜底 */

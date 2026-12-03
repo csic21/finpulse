@@ -58,7 +58,9 @@ jobs:
         run: |
           test -s dist/worker/main.mjs
           test -s panel/panel.bundle.iife.js
-          node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('orca-plugin.json','utf8'));const p=JSON.parse(fs.readFileSync('package.json','utf8'));if(m.version!==p.version)throw new Error('manifest/package version mismatch');if(m.name!=='FinPulse')throw new Error('unexpected plugin name');if(m.id!=='finpulse')throw new Error('unexpected plugin id')"
+          test -s panel/board.html
+          test -s panel/klinecharts.min.js
+          node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('orca-plugin.json','utf8'));const p=JSON.parse(fs.readFileSync('package.json','utf8'));if(m.version!==p.version)throw new Error('manifest/package version mismatch');if(m.name!=='FinPulse')throw new Error('unexpected plugin name');if(m.id!=='finpulse')throw new Error('unexpected plugin id');if(m.contributes.customEditors?.[0]?.entry!=='panel/board.html')throw new Error('missing wide board editor');if(m.contributes.newFiles?.[0]?.extension!=='.finpulse')throw new Error('missing wide board new-file entry')"
 
       - name: Validate plugin package shape
         run: node scripts/check-plugin-package.mjs

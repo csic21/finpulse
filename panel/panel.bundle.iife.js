@@ -13003,6 +13003,55 @@
 			instances.delete(id);
 		}
 	}
+	// src/shared/board.ts
+	const BOARD_INTERVALS = [
+		"5m",
+		"15m",
+		"60m",
+		"1d",
+		"1wk",
+		"1mo"
+	];
+	const BOARD_INDICATORS = [
+		"MA",
+		"VOL",
+		"MACD",
+		"KDJ"
+	];
+	const DEFAULT_BOARD = {
+		interval: "1d",
+		indicators: [
+			"MA",
+			"VOL",
+			"MACD"
+		]
+	};
+	function parseBoardDocument(text) {
+		let raw;
+		try {
+			raw = JSON.parse(text || "{}");
+		} catch {
+			return {
+				...DEFAULT_BOARD,
+				indicators: [...DEFAULT_BOARD.indicators]
+			};
+		}
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {
+			...DEFAULT_BOARD,
+			indicators: [...DEFAULT_BOARD.indicators]
+		};
+		const input = raw;
+		const interval = BOARD_INTERVALS.includes(input.interval) ? input.interval : DEFAULT_BOARD.interval;
+		const indicators = Array.isArray(input.indicators) ? [...new Set(input.indicators.filter((item) => typeof item === "string"))].filter((item) => BOARD_INDICATORS.includes(item)) : [...DEFAULT_BOARD.indicators];
+		return {
+			...typeof input.selectedId === "string" && input.selectedId ? { selectedId: input.selectedId } : {},
+			interval,
+			indicators
+		};
+	}
+	function serializeBoardDocument(document) {
+		return JSON.stringify(document);
+	}
 	// src/shared/html.ts
 	const HTML_ENTITIES = {
 		"&": "&amp;",
@@ -13678,6 +13727,26 @@
 	function isRunningInOrca() {
 		return Boolean(window.orca?.plugin?.request);
 	}
+	function isEditorSurface() {
+		return Boolean(window.orca?.document?.session);
+	}
+	function onDocumentVisibility(cb) {
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "visible") cb();
+		});
+	}
+	async function openBoardDocument() {
+		const api = window.orca?.document;
+		if (!api?.session) return null;
+		return api.session({
+			decode: (content) => content.kind === "text" && typeof content.text === "string" ? parseBoardDocument(content.text) : parseBoardDocument(""),
+			encode: (value) => ({
+				kind: "text",
+				text: serializeBoardDocument(value)
+			}),
+			merge: (_base, outside) => outside
+		});
+	}
 	/** 脱离 Orca 独立在浏览器打开 panel/index.html 时的演示数据兜底 */
 	const previewState = {
 		watchlist: {
@@ -13963,13 +14032,16 @@
 	let snapshot = null;
 	let loading = true;
 	let mainView = "chart";
-	let mobileTab = "watchlist";
+	let surfaceTab = "watchlist";
 	let activeInterval = "1d";
 	const activeIndicators = /* @__PURE__ */ new Set([
 		"MA",
 		"VOL",
 		"MACD"
 	]);
+	let boardDocument = null;
+	let persistBoard = false;
+	let chartDataReady = false;
 	let searchTimer = null;
 	let searchSeq = 0;
 	let suggestions = [];
@@ -14013,9 +14085,42 @@
 		if (stealthLabel) stealthLabel.textContent = stealth ? "已低调" : "低调";
 		const brandEl = document.getElementById("brand-name");
 		if (brandEl) brandEl.textContent = stealth ? "Metrics" : "FinPulse";
-		const globalBtnLabel = document.getElementById("global-btn-label");
-		if (globalBtnLabel) globalBtnLabel.textContent = stealth ? "Regions" : "全球 & 金油";
 		applyChartStyles();
+	}
+	function isWideSurface() {
+		return isEditorSurface();
+	}
+	function syncBoardControls() {
+		document.querySelectorAll("#interval-group .tv-bar-btn").forEach((button) => {
+			button.classList.toggle("active", button.getAttribute("data-interval") === activeInterval);
+		});
+		document.querySelectorAll("#indicator-group .tv-bar-btn").forEach((button) => {
+			button.classList.toggle("active", activeIndicators.has(button.getAttribute("data-ind") || ""));
+		});
+	}
+	function writeBoardState() {
+		if (!persistBoard || !boardDocument) return;
+		boardDocument.change({
+			selectedId: snapshot?.watchlist.selectedId,
+			interval: activeInterval,
+			indicators: [...activeIndicators].sort()
+		});
+	}
+	function isBoardVisible() {
+		return !isEditorSurface() || document.visibilityState === "visible";
+	}
+	function applyBoardState(next) {
+		activeInterval = BOARD_INTERVALS.includes(next.interval) ? next.interval : DEFAULT_BOARD.interval;
+		activeIndicators.clear();
+		for (const indicator of next.indicators) activeIndicators.add(indicator);
+		syncBoardControls();
+	}
+	function applySurfaceMode() {
+		document.body.classList.toggle("is-editor-surface", isEditorSurface());
+		document.body.classList.toggle("is-board-surface", isEditorSurface());
+		if (snapshot) applyColorScheme();
+		const footerHint = document.querySelector(".tv-statusbar-hint");
+		if (footerHint) footerHint.textContent = isWideSurface() ? "宽屏看板 · 与右侧栏和底部状态栏共享同一份自选" : "底部状态栏实时联动 · Orca FinPulse";
 	}
 	function renderTopTape() {
 		if (!snapshot) return;
@@ -14233,6 +14338,7 @@
 	}
 	function renderAll() {
 		applyColorScheme();
+		applySurfaceMode();
 		renderTopTape();
 		renderQuoteHeader();
 		renderWatchlist();
@@ -14400,9 +14506,13 @@
 		const el = document.getElementById("kline-canvas");
 		if (!chart) {
 			chart = init(el, { locale: "zh-CN" });
+			if (!chart) console.error("[finpulse] chart init returned null", {
+				width: el.clientWidth,
+				height: el.clientHeight
+			});
 			applyChartStyles();
-			syncIndicators();
 		} else chart.resize();
+		if (chartDataReady) requestAnimationFrame(() => chart?.resize());
 	}
 	function syncIndicators() {
 		if (!chart) return;
@@ -14473,12 +14583,14 @@
 		ensureChart();
 		const overlay = document.getElementById("chart-loading");
 		overlay.classList.remove("hidden");
+		overlay.querySelector("span:last-child").textContent = "加载行情数据...";
 		try {
 			const payload = await callWorker("finpulse.getKline", {
 				id: snapshot.watchlist.selectedId,
 				interval: activeInterval,
 				force
 			});
+			ensureChart();
 			chart?.applyNewData(payload.bars.map((b) => ({
 				timestamp: b.timestamp,
 				open: b.open,
@@ -14487,8 +14599,15 @@
 				close: b.close,
 				volume: b.volume
 			})));
+			if (chart) {
+				if (!chartDataReady) syncIndicators();
+				chartDataReady = true;
+				chart.resize();
+			}
 			renderIndicatorSummary(payload.summary);
+			overlay.classList.add("hidden");
 		} catch (err) {
+			console.error("[finpulse] kline load failed", err instanceof Error ? err.stack || err.message : err);
 			document.getElementById("indicator-summary").innerHTML = `<span class="tv-tech-label">K 线加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
 		} finally {
 			overlay.classList.add("hidden");
@@ -14498,21 +14617,25 @@
 		mainView = view;
 		document.getElementById("view-chart").classList.toggle("active", view === "chart");
 		document.getElementById("view-global").classList.toggle("active", view === "global");
-		document.getElementById("btn-view-global").classList.toggle("active", view === "global");
 		if (view === "chart") requestAnimationFrame(() => {
-			ensureChart();
-			chart?.resize();
+			if (isBoardVisible()) try {
+				ensureChart();
+				chart?.resize();
+			} catch (err) {
+				console.error("[finpulse] chart resize failed", err instanceof Error ? err.stack || err.message : err);
+			}
 		});
 	}
-	function setMobileTab(tab) {
-		mobileTab = tab;
+	function setSurfaceTab(tab) {
+		surfaceTab = tab;
 		document.querySelectorAll(".tv-m-tab").forEach((b) => {
 			b.classList.toggle("active", b.getAttribute("data-tab") === tab);
 		});
 		const sidebar = document.getElementById("pane-watchlist");
 		const main = document.getElementById("pane-main");
-		sidebar.classList.toggle("mobile-active", tab === "watchlist");
-		main.classList.toggle("mobile-active", tab !== "watchlist");
+		document.body.dataset.surfaceTab = tab;
+		sidebar.classList.toggle("surface-active", tab === "watchlist");
+		main.classList.toggle("surface-active", tab !== "watchlist");
 		if (tab === "chart") {
 			setMainView("chart");
 			loadChartData();
@@ -14520,27 +14643,22 @@
 	}
 	async function selectInstrument(id) {
 		snapshot = await callWorker("finpulse.selectSymbol", { id });
+		writeBoardState();
 		renderAll();
-		if (window.innerWidth < 760) setMobileTab("chart");
+		if (isEditorSurface() || window.innerWidth < 760) setSurfaceTab("chart");
 		else {
 			setMainView("chart");
 			await loadChartData();
 		}
 	}
 	function bindEvents() {
-		document.getElementById("btn-view-global").addEventListener("click", () => {
-			setMainView(mainView === "global" ? "chart" : "global");
-		});
-		document.getElementById("btn-back-chart").addEventListener("click", () => {
-			setMainView("chart");
-		});
 		document.getElementById("topbar-tape").addEventListener("click", (e) => {
 			const item = e.target.closest("[data-tape-id]");
 			if (item) selectInstrument(item.getAttribute("data-tape-id"));
 		});
 		document.querySelectorAll(".tv-m-tab").forEach((btn) => {
 			btn.addEventListener("click", () => {
-				setMobileTab(btn.getAttribute("data-tab"));
+				setSurfaceTab(btn.getAttribute("data-tab"));
 			});
 		});
 		document.getElementById("add-form").addEventListener("submit", async (e) => {
@@ -14652,6 +14770,7 @@
 			document.querySelectorAll("#interval-group .tv-bar-btn").forEach((b) => {
 				b.classList.toggle("active", b === btn);
 			});
+			writeBoardState();
 			loadChartData();
 		});
 		document.getElementById("indicator-group").addEventListener("click", (e) => {
@@ -14661,11 +14780,13 @@
 			if (activeIndicators.has(ind)) activeIndicators.delete(ind);
 			else activeIndicators.add(ind);
 			btn.classList.toggle("active", activeIndicators.has(ind));
-			syncIndicators();
+			if (chartDataReady) syncIndicators();
+			writeBoardState();
 		});
 		window.addEventListener("resize", () => {
-			chart?.resize();
-			if (window.innerWidth >= 760 && mobileTab === "watchlist") ensureChart();
+			applySurfaceMode();
+			requestAnimationFrame(() => chart?.resize());
+			if (window.innerWidth >= 760 && !isEditorSurface() && surfaceTab === "watchlist") ensureChart();
 		});
 		window.addEventListener("beforeunload", () => {
 			const el = document.getElementById("kline-canvas");
@@ -14673,28 +14794,56 @@
 		});
 	}
 	async function bootstrap() {
+		const editor = await openBoardDocument();
+		if (editor) {
+			boardDocument = editor;
+			persistBoard = !editor.readOnly;
+			applyBoardState(editor.value);
+			editor.onReplace((next) => {
+				applyBoardState(next);
+				if (snapshot && mainView === "chart") loadChartData();
+			});
+		}
 		bindEvents();
-		onThemeChange(() => applyChartStyles());
+		setSurfaceTab(isEditorSurface() ? "chart" : "watchlist");
+		onThemeChange(() => {
+			applyChartStyles();
+		});
+		onDocumentVisibility(() => {
+			if (document.visibilityState === "visible" && mainView === "chart") requestAnimationFrame(() => chart?.resize());
+		});
 		onWorkerQuotes((fresh) => {
 			snapshot = fresh;
 			loading = false;
+			if (boardDocument?.value.selectedId && boardDocument.value.selectedId !== fresh.watchlist.selectedId) {
+				callWorker("finpulse.selectSymbol", { id: boardDocument.value.selectedId }).then((selected) => {
+					snapshot = selected;
+					renderAll();
+					if (mainView === "chart") loadChartData();
+				}).catch(() => void 0);
+				return;
+			}
 			renderAll();
 		});
 		loading = true;
+		applySurfaceMode();
 		renderAll();
 		try {
 			snapshot = await callWorker("finpulse.getSnapshot");
 			loading = false;
 			renderAll();
-			if (window.innerWidth >= 760) {
-				setMainView("chart");
-				await loadChartData();
-			}
+			setSurfaceTab(isEditorSurface() ? "chart" : "watchlist");
+			if (isEditorSurface()) await loadChartData();
 		} catch (err) {
+			console.error("[finpulse] bootstrap failed", err instanceof Error ? err.stack || err.message : err);
 			loading = false;
 			const el = document.getElementById("watchlist-rows");
 			el.innerHTML = `<div class="tv-list-loading">行情加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`;
 		}
 	}
-	bootstrap();
+	bootstrap().catch((err) => {
+		console.error("[finpulse] fatal bootstrap error", err instanceof Error ? err.stack || err.message : err);
+		const el = document.getElementById("watchlist-rows");
+		if (el) el.innerHTML = `<div class="tv-list-loading">初始化失败：请打开 Orca 插件日志</div>`;
+	});
 })();

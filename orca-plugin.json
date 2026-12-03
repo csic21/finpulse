@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "finpulse",
   "name": "FinPulse",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "多市场实时金融行情插件：支持 A 股、港股、美股、全球大盘指数及黄金原油，提供底部状态栏实时盯盘、自选管理与 K 线技术指标分析（MA / MACD / KDJ）。",
   "author": {
     "name": "FinPulse Contributors"
@@ -26,6 +26,23 @@
         "title": "FinPulse 金融行情",
         "icon": "activity",
         "entry": "panel/index.html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "market-board-wide",
+        "title": "宽屏看板",
+        "extensions": [".finpulse"],
+        "entry": "panel/board.html",
+        "priority": "default"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "market-board-wide",
+        "title": "FinPulse 宽屏看板",
+        "extension": ".finpulse",
+        "template": "panel/templates/empty.finpulse"
       }
     ],
     "statusBarItems": [

@@ -4,12 +4,13 @@
 
 ## 核心功能
 
+* **宽屏看板**：从 Orca 标签栏的 `+` 菜单或命令面板新建 `FinPulse 宽屏看板`，在编辑器整页查看自选、K 线与全球市场；与右侧栏、底部状态栏共享同一份自选和设置。
 * **底部状态栏实时盯盘**：同一个底部状态项内并排显示实际钉选的标的（最多 3 个；未钉选时回退到自选列表），也可切换为自动轮播。
 * **卡片式自选与智能搜索**：自选标的以数据卡片展示，支持代码、中文名称和拼音联想（如 `by` / `比亚` / `byd`），点选候选即可加入并切换。
 * **K 线图与技术指标**：基于 [KLineChart](https://klinecharts.com/)，支持 `5分 / 15分 / 60分 / 日K / 周K / 月K`，内置 **MA(5/10/20/60)**、**VOL**、**MACD(12,26,9)**、**KDJ(9,3,3)** 与实时技术面信号速读。
 * **多市场自选管理与 ETF**：支持 A 股、港股、美股和沪深 ETF（如 `588170`、`159915`、`510300`），也支持黄金原油、全球指数与中文/拼音联想。
 * **全球大盘 & 黄金原油看板**：分块展示黄金/原油、亚太/美洲/欧洲指数、VIX 恐慌指数与美元指数。
-* **原生主题与双配色习惯**：自动继承 Orca 明暗主题变量，支持 **红涨绿跌 / 绿涨红跌** 与 **极简低调模式**。
+* **原生主题与双配色习惯**：右侧栏面板继承 Orca 明暗主题；宽屏看板使用深色终端皮肤。两者都支持 **红涨绿跌 / 绿涨红跌** 与 **极简低调模式**。
 
 ## 目录结构
 
@@ -23,7 +24,10 @@ finpulse/
 │   ├── worker/               # Node Worker：行情/K线适配器、底部状态栏调度、RPC 处理
 │   └── panel/                # 沙箱面板逻辑与 Orca 通信桥接
 ├── panel/
-│   ├── index.html            # 沙箱面板入口（零外部 CDN）
+│   ├── index.html            # 右侧栏紧凑面板入口（零外部 CDN）
+│   ├── board.html            # 宽屏看板自定义编辑器入口
+│   ├── klinecharts.min.js    # 宽屏看板内置的 K 线图表库
+│   ├── templates/            # 新建宽屏看板文件模板
 │   └── styles.css            # 融合 --orca-* CSS 变量的金融终端样式
 └── tests/finpulse.test.mjs   # 单元测试
 ```
@@ -46,7 +50,7 @@ pnpm test
 #    首次加载会列出它申请的执行权限与能力，确认后再批准
 orca plugin dev watch .
 
-# 在右侧栏打开 FinPulse 面板 / 检查底部状态栏截图
+# 在右侧栏打开紧凑面板 / 检查底部状态栏截图
 orca plugin open csic21.finpulse --panel market-board
 orca plugin shot csic21.finpulse --status-bar
 ```
@@ -67,14 +71,14 @@ FinPulse 是 Orca 的 `trusted-worker` 插件：它会运行自己的 Node.js �
    或在终端执行：
 
    ```bash
-   orca plugin install csic21/finpulse@v0.1.5
+   orca plugin install csic21/finpulse@v0.2.0
    ```
 
 3. 安装结果应显示 publisher `csic21` 与仓库 `finpulse`。如果提示 `approval_required`（退出码 3），按 Orca 给出的 `--approve <fingerprint>` 命令重新执行；这个指纹绑定当前版本、文件与权限，不能预先写死。
-4. 打开 **Settings → Plugins** 中的 FinPulse，先确认设置，再点击 **显示 FinPulse 面板**（或运行 `orca plugin open csic21.finpulse --panel market-board`）。
-5. 需要底部盯盘时，在命令面板运行 `FinPulse: 切换底部显示标的`，或直接在面板内钉选标的。
+4. 打开 **Settings → Plugins** 中的 FinPulse，先确认设置，再点击 **显示 FinPulse 面板**（或运行 `orca plugin open csic21.finpulse --panel market-board`）。需要整页看板时，用标签栏 `+` 菜单新建 **FinPulse 宽屏看板**。
+5. 需要底部盯盘时，在命令面板运行 `FinPulse: 切换底部显示标的`，或直接在面板或宽屏看板内钉选标的。
 
-安装走 Git Tag，Orca 会固定安装到 `v0.1.5` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
+安装走 Git Tag，Orca 会固定安装到 `v0.2.0` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs`、`panel/panel.bundle.iife.js` 与宽屏看板资源已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
 
 ## 发布新版本
 
@@ -84,8 +88,8 @@ FinPulse 是 Orca 的 `trusted-worker` 插件：它会运行自己的 Node.js �
 4. 创建并推送标签：
 
    ```bash
-   git tag -a v0.1.4 -m v0.1.4
-   git push origin main v0.1.4
+   git tag -a v0.2.0 -m v0.2.0
+   git push origin main v0.2.0
    ```
 
 5. 在 GitHub 仓库设置中确认 topic 为 `orca-plugin`。Orca 默认安装最新的 `vX.Y.Z` Tag；重新安装/更新时仍会要求你确认权限指纹。

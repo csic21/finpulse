@@ -1,5 +1,7 @@
 import { dispose, init, type Chart } from 'klinecharts'
+import { BOARD_INTERVALS, DEFAULT_BOARD } from '../shared/board.ts'
 import type {
+  BoardDocument,
   GlobalRegion,
   IndicatorSummary,
   Instrument,
@@ -10,7 +12,16 @@ import type {
   SnapshotPayload,
 } from '../shared/types.ts'
 import { escapeHtml } from '../shared/html.ts'
-import { callWorker, isRunningInOrca, onThemeChange, onWorkerQuotes } from './bridge.ts'
+import {
+  callWorker,
+  isEditorSurface,
+  isRunningInOrca,
+  onThemeChange,
+  onDocumentVisibility,
+  onWorkerQuotes,
+  openBoardDocument,
+  type BoardDocumentSession,
+} from './bridge.ts'
 
 const MARKET_LABELS: Record<MarketType, string> = {
   CN: 'A股',
@@ -46,10 +57,13 @@ const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 let snapshot: SnapshotPayload | null = null
 let loading = true
 let mainView: 'chart' | 'global' = 'chart'
-let mobileTab: 'watchlist' | 'chart' | 'global' = 'watchlist'
+let surfaceTab: 'watchlist' | 'chart' | 'global' = 'watchlist'
 let activeFilter: 'ALL' | MarketType = 'ALL'
 let activeInterval: KlineInterval = '1d'
 const activeIndicators = new Set<string>(['MA', 'VOL', 'MACD'])
+let boardDocument: BoardDocumentSession | null = null
+let persistBoard = false
+let chartDataReady = false
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
 let suggestions: InstrumentSuggestion[] = []
@@ -106,10 +120,54 @@ function applyColorScheme(): void {
   // 低调模式下界面文案脱敏，外观接近普通系统监控面板
   const brandEl = document.getElementById('brand-name')
   if (brandEl) brandEl.textContent = stealth ? 'Metrics' : 'FinPulse'
-  const globalBtnLabel = document.getElementById('global-btn-label')
-  if (globalBtnLabel) globalBtnLabel.textContent = stealth ? 'Regions' : '全球 & 金油'
 
   applyChartStyles()
+}
+
+function isWideSurface(): boolean {
+  return isEditorSurface()
+}
+
+function syncBoardControls(): void {
+  document.querySelectorAll('#interval-group .tv-bar-btn').forEach((button) => {
+    button.classList.toggle('active', button.getAttribute('data-interval') === activeInterval)
+  })
+  document.querySelectorAll('#indicator-group .tv-bar-btn').forEach((button) => {
+    button.classList.toggle('active', activeIndicators.has(button.getAttribute('data-ind') || ''))
+  })
+}
+
+function writeBoardState(): void {
+  if (!persistBoard || !boardDocument) return
+  boardDocument.change({
+    selectedId: snapshot?.watchlist.selectedId,
+    interval: activeInterval,
+    indicators: [...activeIndicators].sort(),
+  })
+}
+
+function isBoardVisible(): boolean {
+  return !isEditorSurface() || document.visibilityState === 'visible'
+}
+
+function applyBoardState(next: BoardDocument): void {
+  activeInterval = BOARD_INTERVALS.includes(next.interval) ? next.interval : DEFAULT_BOARD.interval
+  activeIndicators.clear()
+  for (const indicator of next.indicators) activeIndicators.add(indicator)
+  syncBoardControls()
+}
+
+function applySurfaceMode(): void {
+  document.body.classList.toggle('is-editor-surface', isEditorSurface())
+  document.body.classList.toggle('is-board-surface', isEditorSurface())
+  if (snapshot) applyColorScheme()
+
+  const footerHint = document.querySelector('.tv-statusbar-hint')
+  if (footerHint) {
+    footerHint.textContent = isWideSurface()
+      ? '宽屏看板 · 与右侧栏和底部状态栏共享同一份自选'
+      : '底部状态栏实时联动 · Orca FinPulse'
+  }
 }
 
 function renderTopTape(): void {
@@ -376,6 +434,7 @@ function renderFooter(): void {
 
 function renderAll(): void {
   applyColorScheme()
+  applySurfaceMode()
   renderTopTape()
   renderQuoteHeader()
   renderWatchlist()
@@ -501,11 +560,12 @@ function ensureChart(): void {
   const el = document.getElementById('kline-canvas')!
   if (!chart) {
     chart = init(el, { locale: 'zh-CN' })
+    if (!chart) console.error('[finpulse] chart init returned null', { width: el.clientWidth, height: el.clientHeight })
     applyChartStyles()
-    syncIndicators()
   } else {
     chart.resize()
   }
+  if (chartDataReady) requestAnimationFrame(() => chart?.resize())
 }
 
 function syncIndicators(): void {
@@ -585,6 +645,7 @@ async function loadChartData(force = false): Promise<void> {
   ensureChart()
   const overlay = document.getElementById('chart-loading')!
   overlay.classList.remove('hidden')
+  overlay.querySelector('span:last-child')!.textContent = '加载行情数据...'
 
   try {
     const payload = await callWorker<KlinePayload>('finpulse.getKline', {
@@ -593,6 +654,7 @@ async function loadChartData(force = false): Promise<void> {
       force,
     })
 
+    ensureChart()
     chart?.applyNewData(
       payload.bars.map((b) => ({
         timestamp: b.timestamp,
@@ -603,8 +665,15 @@ async function loadChartData(force = false): Promise<void> {
         volume: b.volume,
       }))
     )
+    if (chart) {
+      if (!chartDataReady) syncIndicators()
+      chartDataReady = true
+      chart.resize()
+    }
     renderIndicatorSummary(payload.summary)
+    overlay.classList.add('hidden')
   } catch (err) {
+    console.error('[finpulse] kline load failed', err instanceof Error ? err.stack || err.message : err)
     document.getElementById('indicator-summary')!.innerHTML =
       `<span class="tv-tech-label">K 线加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`
   } finally {
@@ -616,25 +685,31 @@ function setMainView(view: 'chart' | 'global'): void {
   mainView = view
   document.getElementById('view-chart')!.classList.toggle('active', view === 'chart')
   document.getElementById('view-global')!.classList.toggle('active', view === 'global')
-  document.getElementById('btn-view-global')!.classList.toggle('active', view === 'global')
 
   if (view === 'chart') {
     requestAnimationFrame(() => {
-      ensureChart()
-      chart?.resize()
+      if (isBoardVisible()) {
+        try {
+          ensureChart()
+          chart?.resize()
+        } catch (err) {
+          console.error('[finpulse] chart resize failed', err instanceof Error ? err.stack || err.message : err)
+        }
+      }
     })
   }
 }
 
-function setMobileTab(tab: 'watchlist' | 'chart' | 'global'): void {
-  mobileTab = tab
+function setSurfaceTab(tab: 'watchlist' | 'chart' | 'global'): void {
+  surfaceTab = tab
   document.querySelectorAll('.tv-m-tab').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-tab') === tab)
   })
   const sidebar = document.getElementById('pane-watchlist')!
   const main = document.getElementById('pane-main')!
-  sidebar.classList.toggle('mobile-active', tab === 'watchlist')
-  main.classList.toggle('mobile-active', tab !== 'watchlist')
+  document.body.dataset.surfaceTab = tab
+  sidebar.classList.toggle('surface-active', tab === 'watchlist')
+  main.classList.toggle('surface-active', tab !== 'watchlist')
   if (tab === 'chart') {
     setMainView('chart')
     void loadChartData()
@@ -645,9 +720,10 @@ function setMobileTab(tab: 'watchlist' | 'chart' | 'global'): void {
 
 async function selectInstrument(id: string): Promise<void> {
   snapshot = await callWorker<SnapshotPayload>('finpulse.selectSymbol', { id })
+  writeBoardState()
   renderAll()
-  if (window.innerWidth < 760) {
-    setMobileTab('chart')
+  if (isEditorSurface() || window.innerWidth < 760) {
+    setSurfaceTab('chart')
   } else {
     setMainView('chart')
     await loadChartData()
@@ -655,13 +731,6 @@ async function selectInstrument(id: string): Promise<void> {
 }
 
 function bindEvents(): void {
-  document.getElementById('btn-view-global')!.addEventListener('click', () => {
-    setMainView(mainView === 'global' ? 'chart' : 'global')
-  })
-  document.getElementById('btn-back-chart')!.addEventListener('click', () => {
-    setMainView('chart')
-  })
-
   document.getElementById('topbar-tape')!.addEventListener('click', (e) => {
     const item = (e.target as HTMLElement).closest<HTMLElement>('[data-tape-id]')
     if (item) void selectInstrument(item.getAttribute('data-tape-id')!)
@@ -669,7 +738,7 @@ function bindEvents(): void {
 
   document.querySelectorAll('.tv-m-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      setMobileTab(btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global')
+      setSurfaceTab(btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global')
     })
   })
 
@@ -805,6 +874,7 @@ function bindEvents(): void {
     document.querySelectorAll('#interval-group .tv-bar-btn').forEach((b) => {
       b.classList.toggle('active', b === btn)
     })
+    writeBoardState()
     void loadChartData()
   })
 
@@ -818,12 +888,14 @@ function bindEvents(): void {
       activeIndicators.add(ind)
     }
     btn.classList.toggle('active', activeIndicators.has(ind))
-    syncIndicators()
+    if (chartDataReady) syncIndicators()
+    writeBoardState()
   })
 
   window.addEventListener('resize', () => {
-    chart?.resize()
-    if (window.innerWidth >= 760 && mobileTab === 'watchlist') {
+    applySurfaceMode()
+    requestAnimationFrame(() => chart?.resize())
+    if (window.innerWidth >= 760 && !isEditorSurface() && surfaceTab === 'watchlist') {
       ensureChart()
     }
   })
@@ -835,29 +907,64 @@ function bindEvents(): void {
 }
 
 async function bootstrap(): Promise<void> {
+  const editor = await openBoardDocument()
+  if (editor) {
+    boardDocument = editor
+    persistBoard = !editor.readOnly
+    applyBoardState(editor.value)
+    editor.onReplace((next) => {
+      applyBoardState(next)
+      if (snapshot && mainView === 'chart') void loadChartData()
+    })
+  }
+
   bindEvents()
-  onThemeChange(() => applyChartStyles())
+  setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
+  onThemeChange(() => {
+    applyChartStyles()
+  })
+  onDocumentVisibility(() => {
+    if (document.visibilityState === 'visible' && mainView === 'chart') {
+      requestAnimationFrame(() => chart?.resize())
+    }
+  })
   onWorkerQuotes((fresh) => {
     snapshot = fresh
     loading = false
+    if (boardDocument?.value.selectedId && boardDocument.value.selectedId !== fresh.watchlist.selectedId) {
+      void callWorker<SnapshotPayload>('finpulse.selectSymbol', {
+        id: boardDocument.value.selectedId,
+      })
+        .then((selected) => {
+          snapshot = selected
+          renderAll()
+          if (mainView === 'chart') void loadChartData()
+        })
+        .catch(() => undefined)
+      return
+    }
     renderAll()
   })
 
   loading = true
+  applySurfaceMode()
   renderAll()
   try {
     snapshot = await callWorker<SnapshotPayload>('finpulse.getSnapshot')
     loading = false
     renderAll()
-    if (window.innerWidth >= 760) {
-      setMainView('chart')
-      await loadChartData()
-    }
+    setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
+    if (isEditorSurface()) await loadChartData()
   } catch (err) {
+    console.error('[finpulse] bootstrap failed', err instanceof Error ? err.stack || err.message : err)
     loading = false
     const el = document.getElementById('watchlist-rows')!
     el.innerHTML = `<div class="tv-list-loading">行情加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</div>`
   }
 }
 
-void bootstrap()
+void bootstrap().catch((err) => {
+  console.error('[finpulse] fatal bootstrap error', err instanceof Error ? err.stack || err.message : err)
+  const el = document.getElementById('watchlist-rows')
+  if (el) el.innerHTML = `<div class="tv-list-loading">初始化失败：请打开 Orca 插件日志</div>`
+})

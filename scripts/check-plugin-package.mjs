@@ -19,6 +19,10 @@ walk('.')
 const required = [
   manifest.main,
   ...manifest.contributes.panels.map((panel) => panel.entry),
+  ...manifest.contributes.customEditors.map((editor) => editor.entry),
+  ...manifest.contributes.newFiles
+    .map((file) => file.template)
+    .filter((template) => typeof template === 'string'),
 ]
 for (const relative of required) {
   const full = path.resolve(relative)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { DEFAULT_WATCHLIST, parseUserSymbol } from '../src/shared/catalog.ts'
 import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
@@ -9,6 +10,7 @@ import {
   parseTencentSearch,
   suggestionToInstrument,
 } from '../src/shared/search.ts'
+import { parseBoardDocument, serializeBoardDocument } from '../src/shared/board.ts'
 import {
   MAX_STATUS_BAR_TEXT_LENGTH,
   MAX_STATUS_BAR_TOOLTIP_LENGTH,
@@ -266,6 +268,83 @@ test('底部点击只轮换已钉选标的，不增加固定数量', async () =>
 
   const two = rotatePinnedIds(['CN:sh600519', 'US:NVDA'], candidates)
   assert.deepEqual(two, ['US:NVDA', 'CN:sh600519'])
+})
+
+test('宽屏看板文档只保留受支持的周期与指标', () => {
+  const parsed = parseBoardDocument(
+    JSON.stringify({
+      selectedId: 'US:NVDA',
+      interval: '30m',
+      indicators: ['MA', 'VOL', 'VOL', 'UNKNOWN'],
+    })
+  )
+  assert.deepEqual(parsed, {
+    selectedId: 'US:NVDA',
+    interval: '1d',
+    indicators: ['MA', 'VOL'],
+  })
+
+  const fallback = parseBoardDocument('not-json')
+  assert.deepEqual(fallback, {
+    interval: '1d',
+    indicators: ['MA', 'VOL', 'MACD'],
+  })
+
+  const serialized = serializeBoardDocument({
+    selectedId: 'HK:00700',
+    interval: '1wk',
+    indicators: ['MA', 'KDJ'],
+  })
+  assert.deepEqual(parseBoardDocument(serialized), {
+    selectedId: 'HK:00700',
+    interval: '1wk',
+    indicators: ['MA', 'KDJ'],
+  })
+})
+
+test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
+  const html = readFileSync(new URL('../panel/board.html', import.meta.url), 'utf8')
+  const ids = [
+    'brand-name',
+    'topbar-tape',
+    'btn-stealth',
+    'stealth-label',
+    'btn-scheme',
+    'scheme-label',
+    'btn-refresh',
+    'add-form',
+    'add-input',
+    'search-suggestions',
+    'add-error',
+    'watchlist-rows',
+    'interval-group',
+    'indicator-group',
+    'kline-canvas',
+    'chart-loading',
+    'indicator-summary',
+    'hdr-name',
+    'hdr-code',
+    'hdr-market',
+    'hdr-price',
+    'hdr-change',
+    'hdr-currency',
+    'hdr-state',
+    'hdr-state-text',
+    'hdr-open',
+    'hdr-high',
+    'hdr-low',
+    'hdr-prev',
+    'btn-pin',
+    'btn-pin-text',
+    'global-groups',
+    'footer-status',
+    'watchlist-count',
+    'pane-watchlist',
+    'pane-main',
+    'view-chart',
+    'view-global',
+  ]
+  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`))
 })
 
 test('重复钉选会去重，避免旧版点击累积重复项', async () => {

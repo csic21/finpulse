@@ -107,6 +107,12 @@ export interface SnapshotPayload {
   lastUpdatedAt: number
 }
 
+export interface BoardDocument {
+  selectedId?: string
+  interval: KlineInterval
+  indicators: string[]
+}
+
 export interface KlinePayload {
   instrument: Instrument
   interval: KlineInterval

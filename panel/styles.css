@@ -4,17 +4,18 @@
  */
 
 :root {
-  --tv-bg: var(--orca-background, #131722);
-  --tv-panel: var(--orca-card, #1e222d);
-  --tv-panel-alt: #171b26;
-  --tv-hover: #2a2e39;
+  color-scheme: light;
+  --tv-bg: var(--orca-background, #ffffff);
+  --tv-panel: var(--orca-card, #f8f9fd);
+  --tv-panel-alt: #f0f3fa;
+  --tv-hover: #e6e9f2;
   --tv-active: rgba(41, 98, 255, 0.14);
-  --tv-border: var(--orca-border, #2a2e39);
-  --tv-border-subtle: #232733;
+  --tv-border: var(--orca-border, #e0e3eb);
+  --tv-border-subtle: #ebeef5;
 
-  --tv-text: var(--orca-foreground, #d1d4dc);
-  --tv-text-strong: #f0f3fa;
-  --tv-text-muted: var(--orca-muted-foreground, #787b86);
+  --tv-text: var(--orca-foreground, #131722);
+  --tv-text-strong: #0c0f17;
+  --tv-text-muted: var(--orca-muted-foreground, #6a6d78);
   --tv-blue: var(--orca-primary, #2962ff);
 
   /* 默认 A 股红涨绿跌（TradingView 标准低刺眼金融色） */
@@ -37,6 +38,21 @@ html.light {
   --tv-text: var(--orca-foreground, #131722);
   --tv-text-strong: #0c0f17;
   --tv-text-muted: var(--orca-muted-foreground, #6a6d78);
+}
+
+html.dark {
+  color-scheme: dark;
+  --tv-bg: var(--orca-background, #131722);
+  --tv-panel: var(--orca-card, #1e222d);
+  --tv-panel-alt: #171b26;
+  --tv-hover: #2a2e39;
+  --tv-active: rgba(41, 98, 255, 0.14);
+  --tv-border: var(--orca-border, #2a2e39);
+  --tv-border-subtle: #232733;
+
+  --tv-text: var(--orca-foreground, #d1d4dc);
+  --tv-text-strong: #f0f3fa;
+  --tv-text-muted: var(--orca-muted-foreground, #787b86);
 }
 
 html.scheme-global {
@@ -278,9 +294,9 @@ body {
   to { transform: rotate(360deg); }
 }
 
-/* ============ 窄屏 Tab（默认隐藏，宽 < 760px 显示） ============ */
+/* ============ 统一导航（宽屏显示在顶部，窄屏切换视图） ============ */
 .tv-mobile-tabs {
-  display: none;
+  display: grid;
   grid-template-columns: repeat(3, 1fr);
   background: var(--tv-panel);
   border-bottom: 1px solid var(--tv-border);
@@ -1120,14 +1136,8 @@ body {
 /* ============ 响应式：窄侧栏模式（< 760px，适配 Orca 右侧面板） ============ */
 @media (max-width: 759px) {
   .tv-tape,
-  #btn-view-global,
-  #btn-back-chart,
   .tv-statusbar-hint {
     display: none;
-  }
-
-  .tv-mobile-tabs {
-    display: grid;
   }
 
   .tv-sidebar {
@@ -1136,7 +1146,7 @@ body {
     display: none;
   }
 
-  .tv-sidebar.mobile-active {
+  .tv-sidebar.surface-active {
     display: flex;
   }
 
@@ -1144,7 +1154,13 @@ body {
     display: none;
   }
 
-  .tv-main.mobile-active {
+  .tv-main.surface-active {
+    display: flex;
+  }
+
+  body[data-surface-tab='watchlist'] .tv-sidebar,
+  body[data-surface-tab='chart'] .tv-main,
+  body[data-surface-tab='global'] .tv-main {
     display: flex;
   }
 
@@ -1159,5 +1175,114 @@ body {
   .tv-global-body {
     grid-template-columns: 1fr;
     padding: 10px 12px;
+  }
+
+  body.is-board-surface .tv-sidebar {
+    flex: 0 0 240px;
+    width: 240px;
+  }
+
+  body.is-board-surface .tv-sidebar.surface-active,
+  body.is-board-surface[data-surface-tab='watchlist'] .tv-sidebar {
+    display: flex;
+  }
+
+  body.is-board-surface .tv-main.surface-active,
+  body.is-board-surface[data-surface-tab='chart'] .tv-main,
+  body.is-board-surface[data-surface-tab='global'] .tv-main {
+    display: flex;
+  }
+}
+
+/* ============ 宽屏看板（自定义编辑器表面） ============ */
+body.is-board-surface .tv-shell {
+  height: 100vh;
+}
+
+body.is-board-surface .tv-topbar {
+  height: 46px;
+  padding: 0 16px;
+}
+
+body.is-board-surface .tv-brand-name {
+  font-size: 14px;
+}
+
+body.is-board-surface .tv-tape {
+  gap: 20px;
+}
+
+body.is-board-surface .tv-sidebar {
+  width: 300px;
+}
+
+body.is-board-surface .tv-list-body {
+  padding: 10px;
+}
+
+body.is-board-surface .tv-stock-card {
+  margin-bottom: 8px;
+  border-radius: 12px;
+}
+
+body.is-board-surface .tv-quote-strip {
+  padding: 14px 20px;
+}
+
+body.is-board-surface .tv-main-price {
+  font-size: 30px;
+}
+
+body.is-board-surface .tv-main-change {
+  font-size: 15px;
+}
+
+body.is-board-surface .tv-chart-bar {
+  height: 38px;
+  padding: 0 16px;
+}
+
+body.is-board-surface .tv-bar-btn {
+  padding: 5px 10px;
+}
+
+body.is-board-surface .tv-canvas-stage {
+  min-height: 420px;
+}
+
+body.is-board-surface .tv-tech-strip {
+  min-height: 40px;
+  padding: 8px 20px;
+}
+
+body.is-board-surface .tv-global-body {
+  padding: 18px 20px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+body.is-board-surface .tv-global-view,
+body.is-board-surface .tv-chart-view.active,
+body.is-board-surface .tv-global-view.active {
+  min-height: 0;
+}
+
+@media (max-width: 1100px) {
+  body.is-board-surface .tv-sidebar {
+    width: 260px;
+  }
+
+  body.is-board-surface .tv-main-price {
+    font-size: 26px;
+  }
+
+  body.is-board-surface .tv-global-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  body.is-board-surface .tv-sidebar {
+    width: 100%;
   }
 }
