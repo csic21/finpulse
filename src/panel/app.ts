@@ -1,5 +1,5 @@
 import { dispose, init, type Chart } from 'klinecharts'
-import { BOARD_INTERVALS, DEFAULT_BOARD } from '../shared/board.ts'
+import { BOARD_INTERVALS, DEFAULT_BOARD, resolveCandleColors } from '../shared/board.ts'
 import type {
   BoardDocument,
   GlobalRegion,
@@ -451,8 +451,10 @@ function applyChartStyles(): void {
   if (!chart) return
   const stealth = isStealth()
   const isGlobal = snapshot?.settings.colorScheme === 'global'
-  const upColor = stealth ? '#b2b7c2' : isGlobal ? '#089981' : '#f23645'
-  const downColor = stealth ? '#5e6472' : isGlobal ? '#f23645' : '#089981'
+  const candleColors = resolveCandleColors(stealth, isGlobal)
+  const upColor = candleColors.up
+  const downColor = candleColors.down
+  const flatColor = candleColors.flat
   const gridColor = getCssVar('--tv-border-subtle', '#232733')
   const axisColor = getCssVar('--tv-border', '#2a2e39')
   const panelColor = getCssVar('--tv-panel', '#1e222d')
@@ -482,13 +484,13 @@ function applyChartStyles(): void {
       bar: {
         upColor,
         downColor,
-        noChangeColor: textColor,
+        noChangeColor: flatColor,
         upBorderColor: upColor,
         downBorderColor: downColor,
-        noChangeBorderColor: textColor,
+        noChangeBorderColor: flatColor,
         upWickColor: upColor,
         downWickColor: downColor,
-        noChangeWickColor: textColor,
+        noChangeWickColor: flatColor,
       },
       priceMark: {
         high: { color: textColor },
@@ -496,7 +498,7 @@ function applyChartStyles(): void {
         last: {
           upColor,
           downColor,
-          noChangeColor: textColor,
+          noChangeColor: flatColor,
           text: {
             color: '#ffffff',
           },
@@ -510,7 +512,7 @@ function applyChartStyles(): void {
       ohlc: {
         upColor,
         downColor,
-        noChangeColor: textColor,
+        noChangeColor: flatColor,
       },
       bars: [
         {
@@ -520,7 +522,7 @@ function applyChartStyles(): void {
           borderDashedValue: [2, 2],
           upColor,
           downColor,
-          noChangeColor: textColor,
+          noChangeColor: flatColor,
         },
       ],
       lines: indLines,

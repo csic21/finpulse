@@ -10,7 +10,11 @@ import {
   parseTencentSearch,
   suggestionToInstrument,
 } from '../src/shared/search.ts'
-import { parseBoardDocument, serializeBoardDocument } from '../src/shared/board.ts'
+import {
+  parseBoardDocument,
+  resolveCandleColors,
+  serializeBoardDocument,
+} from '../src/shared/board.ts'
 import {
   MAX_STATUS_BAR_TEXT_LENGTH,
   MAX_STATUS_BAR_TOOLTIP_LENGTH,
@@ -300,6 +304,18 @@ test('宽屏看板文档只保留受支持的周期与指标', () => {
     interval: '1wk',
     indicators: ['MA', 'KDJ'],
   })
+})
+
+test('非低调模式使用独立的中性平盘色而不是主题文字灰', () => {
+  const cn = resolveCandleColors(false, false)
+  assert.deepEqual(cn, { up: '#f23645', down: '#089981', flat: '#787b86' })
+  assert.notEqual(cn.flat, '#6a6d78')
+
+  const global = resolveCandleColors(false, true)
+  assert.deepEqual(global, { up: '#089981', down: '#f23645', flat: '#787b86' })
+
+  const stealth = resolveCandleColors(true, false)
+  assert.deepEqual(stealth, { up: '#b2b7c2', down: '#5e6472', flat: '#8b92a0' })
 })
 
 test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {

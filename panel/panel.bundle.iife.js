@@ -13026,6 +13026,22 @@
 			"MACD"
 		]
 	};
+	function resolveCandleColors(stealth, globalScheme) {
+		if (stealth) return {
+			up: "#b2b7c2",
+			down: "#5e6472",
+			flat: "#8b92a0"
+		};
+		return globalScheme ? {
+			up: "#089981",
+			down: "#f23645",
+			flat: "#787b86"
+		} : {
+			up: "#f23645",
+			down: "#089981",
+			flat: "#787b86"
+		};
+	}
 	function parseBoardDocument(text) {
 		let raw;
 		try {
@@ -14351,9 +14367,10 @@
 	function applyChartStyles() {
 		if (!chart) return;
 		const stealth = isStealth();
-		const isGlobal = snapshot?.settings.colorScheme === "global";
-		const upColor = stealth ? "#b2b7c2" : isGlobal ? "#089981" : "#f23645";
-		const downColor = stealth ? "#5e6472" : isGlobal ? "#f23645" : "#089981";
+		const candleColors = resolveCandleColors(stealth, snapshot?.settings.colorScheme === "global");
+		const upColor = candleColors.up;
+		const downColor = candleColors.down;
+		const flatColor = candleColors.flat;
 		const gridColor = getCssVar("--tv-border-subtle", "#232733");
 		const axisColor = getCssVar("--tv-border", "#2a2e39");
 		const panelColor = getCssVar("--tv-panel", "#1e222d");
@@ -14411,13 +14428,13 @@
 				bar: {
 					upColor,
 					downColor,
-					noChangeColor: textColor,
+					noChangeColor: flatColor,
 					upBorderColor: upColor,
 					downBorderColor: downColor,
-					noChangeBorderColor: textColor,
+					noChangeBorderColor: flatColor,
 					upWickColor: upColor,
 					downWickColor: downColor,
-					noChangeWickColor: textColor
+					noChangeWickColor: flatColor
 				},
 				priceMark: {
 					high: { color: textColor },
@@ -14425,7 +14442,7 @@
 					last: {
 						upColor,
 						downColor,
-						noChangeColor: textColor,
+						noChangeColor: flatColor,
 						text: { color: "#ffffff" }
 					}
 				},
@@ -14438,7 +14455,7 @@
 				ohlc: {
 					upColor,
 					downColor,
-					noChangeColor: textColor
+					noChangeColor: flatColor
 				},
 				bars: [{
 					style: "fill",
@@ -14447,7 +14464,7 @@
 					borderDashedValue: [2, 2],
 					upColor,
 					downColor,
-					noChangeColor: textColor
+					noChangeColor: flatColor
 				}],
 				lines: indLines,
 				tooltip: { text: {

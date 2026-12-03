@@ -8,6 +8,18 @@ export const DEFAULT_BOARD: BoardDocument = {
   indicators: ['MA', 'VOL', 'MACD'],
 }
 
+export function resolveCandleColors(
+  stealth: boolean,
+  globalScheme: boolean
+): { up: string; down: string; flat: string } {
+  if (stealth) {
+    return { up: '#b2b7c2', down: '#5e6472', flat: '#8b92a0' }
+  }
+  return globalScheme
+    ? { up: '#089981', down: '#f23645', flat: '#787b86' }
+    : { up: '#f23645', down: '#089981', flat: '#787b86' }
+}
+
 export function parseBoardDocument(text: string): BoardDocument {
   let raw: unknown
   try {
