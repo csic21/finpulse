@@ -45,7 +45,11 @@ function inferMarketState(instrument: Instrument, rawState?: string): Quote['mar
   if (utcDay === 0 || utcDay === 6) return 'CLOSED'
 
   const bjMinutes = ((now.getUTCHours() + 8) % 24) * 60 + now.getUTCMinutes()
-  if (instrument.market === 'CN' || (instrument.market === 'INDEX' && instrument.currency === 'CNY')) {
+  if (
+    instrument.market === 'CN' ||
+    instrument.market === 'ETF' ||
+    (instrument.market === 'INDEX' && instrument.currency === 'CNY')
+  ) {
     const morning = bjMinutes >= 9 * 60 + 30 && bjMinutes <= 11 * 60 + 30
     const afternoon = bjMinutes >= 13 * 60 && bjMinutes <= 15 * 60
     return morning || afternoon ? 'OPEN' : 'CLOSED'

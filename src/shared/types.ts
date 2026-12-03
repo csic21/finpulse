@@ -1,4 +1,4 @@
-export type MarketType = 'CN' | 'HK' | 'US' | 'INDEX' | 'COMMODITY'
+export type MarketType = 'CN' | 'HK' | 'US' | 'INDEX' | 'COMMODITY' | 'ETF'
 
 export type GlobalRegion = 'APAC' | 'AMERICAS' | 'EUROPE' | 'COMMODITY' | 'MACRO'
 
@@ -6,7 +6,7 @@ export type KlineInterval = '5m' | '15m' | '60m' | '1d' | '1wk' | '1mo'
 
 export type ColorScheme = 'cn' | 'global'
 
-export type StatusBarMode = 'pinned' | 'rotate'
+export type StatusBarMode = 'multiple' | 'rotate'
 
 export interface Instrument {
   /** 统一标的 ID，例如 CN:sh600519 / HK:00700 / US:NVDA / IDX:^GSPC / COMMODITY:GC=F */
@@ -90,7 +90,6 @@ export interface PluginSettings {
   refreshIntervalSec: number
   colorScheme: ColorScheme
   statusBarMode: StatusBarMode
-  showMacroBar: boolean
   stealthMode: boolean
 }
 

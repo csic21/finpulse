@@ -11,6 +11,12 @@ export interface StatusBarPayload {
   visible: boolean
 }
 
+export const MAX_STATUS_BAR_TICKERS = 3
+
+export interface StatusBarBatch {
+  items: StatusBarPayload[]
+}
+
 function limitText(value: string, maxLength: number): string {
   const chars = Array.from(value)
   if (chars.length <= maxLength) return value
@@ -42,144 +48,97 @@ function resolveTone(
   return isUp ? 'success' : 'danger'
 }
 
+function statusText(
+  inst: Instrument,
+  quote: Quote | undefined,
+  settings: PluginSettings
+): string {
+  if (!quote) return settings.stealthMode ? `${inst.code} --` : `${inst.name} 加载中...`
+  if (settings.stealthMode) {
+    return `${inst.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`
+  }
+  const arrow = Math.abs(quote.changePercent) < 0.005 ? '' : quote.changePercent > 0 ? '▲' : '▼'
+  return `${inst.name} ${formatPrice(quote.price)} ${arrow}${formatPct(quote.changePercent)}`
+}
+
 /**
- * 构建底部主状态栏（钉选标的或自选轮播）及悬停全量自选 Tooltip
- * 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字
+ * 构建多个钉选标的槽位；没有钉选时回退到自选列表。
+ * 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字。
  */
-export function buildPrimaryStatusBar(
+export function buildStatusBars(
   watchlist: Instrument[],
   pinnedIds: string[],
   quotes: Record<string, Quote>,
   settings: PluginSettings,
   cursorIndex: number
-): StatusBarPayload {
-  const candidates =
-    settings.statusBarMode === 'rotate'
-      ? watchlist
-      : watchlist.filter((item) => pinnedIds.includes(item.id))
+): StatusBarBatch {
+  // 底部只承载可交易自选，不把大盘/金油/指数混进状态栏。
+  const candidates = watchlist.filter((item) => item.market !== 'INDEX' && item.market !== 'COMMODITY')
+  const pinnedCandidates = pinnedIds
+    .map((id) => candidates.find((item) => item.id === id))
+    .filter((item): item is Instrument => Boolean(item))
+  const slots = [
+    ...pinnedCandidates,
+    ...candidates.filter((item) => !pinnedCandidates.some((pinned) => pinned.id === item.id)),
+  ].slice(0, MAX_STATUS_BAR_TICKERS)
 
-  const pool = candidates.length > 0 ? candidates : watchlist
-  if (pool.length === 0) {
+  if (slots.length === 0) {
     return {
-      id: 'finpulse-ticker',
-      text: limitText(
-        settings.stealthMode ? 'metrics: idle' : 'FinPulse · 暂无自选',
-        MAX_STATUS_BAR_TEXT_LENGTH
-      ),
-      tooltip: '打开 FinPulse 面板添加自选标的',
-      tone: 'neutral',
-      visible: true,
+      items: [
+        {
+          id: 'finpulse-slot-1',
+          text: settings.stealthMode ? 'metrics: idle' : 'FinPulse · 暂无自选',
+          tooltip: '打开 FinPulse 面板添加自选标的',
+          tone: 'neutral',
+          visible: true,
+        },
+      ],
     }
   }
 
-  const active = pool[cursorIndex % pool.length]
-  const quote = quotes[active.id]
-
-  let text: string
-  if (!quote) {
-    text = settings.stealthMode ? `${active.code} --` : `${active.name} 加载中...`
-  } else if (settings.stealthMode) {
-    // 极简伪装：无中文、无红绿、无箭头，混在开发状态栏里像普通指标
-    text = `${active.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`
-  } else {
-    const arrow = Math.abs(quote.changePercent) < 0.005 ? '' : quote.changePercent > 0 ? '▲' : '▼'
-    text = `${active.name} ${formatPrice(quote.price)} ${arrow}${formatPct(quote.changePercent)}`
-  }
-
-  const tooltipHeader = [
-    settings.stealthMode ? 'Metrics Snapshot (Click to cycle)' : 'FinPulse 实时自选（点击切换底部标的）',
-    '',
-  ]
-  const tooltipEntries: string[] = []
-  for (const item of watchlist) {
-    const q = quotes[item.id]
-    const label = settings.stealthMode ? item.code : `${item.name} (${item.code})`
-    const pinMark = pinnedIds.includes(item.id) ? (settings.stealthMode ? '* ' : '📌 ') : '  '
-    if (q) {
-      tooltipEntries.push(`${pinMark}${label}: ${formatPrice(q.price)} ${formatPct(q.changePercent)}`)
-    } else {
-      tooltipEntries.push(`${pinMark}${label}: --`)
+  if (settings.statusBarMode === 'rotate' && candidates.length > 0) {
+    const start = cursorIndex % candidates.length
+    const rotated = [...candidates.slice(start), ...candidates.slice(0, start)].slice(
+      0,
+      MAX_STATUS_BAR_TICKERS
+    )
+    return {
+      items: [buildCombinedBar(rotated, quotes, settings)],
     }
   }
-  const tooltip = fitTooltip([...tooltipHeader, ...tooltipEntries])
 
   return {
-    id: 'finpulse-ticker',
-    text: limitText(text, MAX_STATUS_BAR_TEXT_LENGTH),
-    tooltip,
-    tone: quote ? resolveTone(quote.changePercent, settings) : 'neutral',
-    visible: true,
+    items: [buildCombinedBar(slots, quotes, settings)],
   }
 }
 
-/**
- * 构建底部第二槽位：黄金 + 原油 + 核心大盘脉搏
- */
-export function buildMacroStatusBar(
+function buildCombinedBar(
+  instruments: Instrument[],
   quotes: Record<string, Quote>,
   settings: PluginSettings
 ): StatusBarPayload {
-  if (!settings.showMacroBar) {
-    return {
-      id: 'finpulse-macro',
-      text: '',
-      tooltip: '',
-      tone: 'neutral',
-      visible: false,
+  const segments = instruments.map((inst) => {
+    const quote = quotes[inst.id]
+    if (!quote) return settings.stealthMode ? `${inst.code} --` : `${inst.name} --`
+    if (settings.stealthMode) {
+      return `${inst.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`
     }
-  }
-
-  const gold = quotes['COMMODITY:GC=F']
-  const wti = quotes['COMMODITY:CL=F']
-  const sh = quotes['CN:sh000001']
-  const spx = quotes['IDX:^GSPC']
-
-  const segments: string[] = []
-  if (gold) {
-    const label = settings.stealthMode ? 'GC' : '金'
-    segments.push(`${label} ${formatPrice(gold.price)} ${formatPct(gold.changePercent)}`)
-  }
-  if (wti) {
-    const label = settings.stealthMode ? 'CL' : '油'
-    segments.push(`${label} ${formatPrice(wti.price)} ${formatPct(wti.changePercent)}`)
-  }
-  if (segments.length === 0 && sh) {
-    const label = settings.stealthMode ? 'SH' : '沪指'
-    segments.push(`${label} ${formatPrice(sh.price)} ${formatPct(sh.changePercent)}`)
-  }
-
-  const tooltipLines = [
-    settings.stealthMode ? 'Global Indices & Commodities' : '全球核心大盘 & 黄金原油',
+    return `${inst.name} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`
+  })
+  const lines = [
+    settings.stealthMode ? 'Metrics Snapshot' : 'FinPulse 底部自选',
     '',
+    ...instruments.map((inst) => {
+      const quote = quotes[inst.id]
+      return quote
+        ? `${settings.stealthMode ? inst.code : inst.name} (${inst.code}) ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`
+        : `${inst.name} (${inst.code}) 行情加载中…`
+    }),
   ]
-  const macroList = [
-    { label: settings.stealthMode ? 'GC=F' : 'COMEX黄金', q: gold },
-    { label: settings.stealthMode ? 'CL=F' : 'WTI原油', q: wti },
-    { label: settings.stealthMode ? 'BZ=F' : '布伦特原油', q: quotes['COMMODITY:BZ=F'] },
-    { label: settings.stealthMode ? '000001' : '上证指数', q: sh },
-    { label: settings.stealthMode ? 'HSI' : '恒生指数', q: quotes['IDX:^HSI'] },
-    { label: settings.stealthMode ? 'SPX' : '标普500', q: spx },
-    { label: settings.stealthMode ? 'IXIC' : '纳斯达克', q: quotes['IDX:^IXIC'] },
-  ]
-  for (const row of macroList) {
-    if (row.q) {
-      tooltipLines.push(
-        `${row.label}: ${formatPrice(row.q.price)}  ${formatPct(row.q.changePercent)}`
-      )
-    }
-  }
-
   return {
-    id: 'finpulse-macro',
-    text: limitText(
-      segments.length > 0
-        ? segments.join(' · ')
-        : settings.stealthMode
-          ? 'sync...'
-          : '金油/大盘加载中...',
-      MAX_STATUS_BAR_TEXT_LENGTH
-    ),
-    tooltip: fitTooltip(tooltipLines),
+    id: 'finpulse-slot-1',
+    text: limitText(segments.join(' · '), MAX_STATUS_BAR_TEXT_LENGTH),
+    tooltip: fitTooltip(lines),
     tone: 'neutral',
     visible: true,
   }

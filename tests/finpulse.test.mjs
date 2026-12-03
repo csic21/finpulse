@@ -12,8 +12,7 @@ import {
 import {
   MAX_STATUS_BAR_TEXT_LENGTH,
   MAX_STATUS_BAR_TOOLTIP_LENGTH,
-  buildMacroStatusBar,
-  buildPrimaryStatusBar,
+  buildStatusBars,
 } from '../src/worker/statusBar.ts'
 
 test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指数', () => {
@@ -72,7 +71,7 @@ test('MA / MACD / KDJ 技术指标与趋势摘要计算正确', () => {
   assert.ok(summary.ma5 && summary.ma10 && summary.ma20 && summary.ma60)
 })
 
-test('底部状态栏生成主槽位、金油副槽位与悬停 Tooltip', () => {
+test('底部状态栏生成多个钉选槽位与悬停 Tooltip', () => {
   const quotes = {
     'CN:sh600519': {
       id: 'CN:sh600519',
@@ -133,29 +132,26 @@ test('底部状态栏生成主槽位、金油副槽位与悬停 Tooltip', () => 
   const settings = {
     refreshIntervalSec: 5,
     colorScheme: 'cn',
-    statusBarMode: 'pinned',
-    showMacroBar: true,
+    statusBarMode: 'multiple',
     stealthMode: false,
   }
 
-  const primary = buildPrimaryStatusBar(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, settings, 0)
-  assert.match(primary.text, /贵州茅台 1528\.5 ▲\+1\.42%/)
-  assert.match(primary.tooltip, /📌 贵州茅台/)
-
-  const macro = buildMacroStatusBar(quotes, settings)
-  assert.equal(macro.visible, true)
-  assert.match(macro.text, /金 2664\.2 \+0\.78%/)
-  assert.match(macro.text, /油 69\.45 -1\.12%/)
+  const bars = buildStatusBars(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, settings, 0)
+  assert.equal(bars.items.length, 1)
+  assert.match(bars.items[0].text, /贵州茅台 1528\.5 \+1\.42%/)
+  assert.match(bars.items[0].text, /宁德时代/)
 
   // 验证低调模式：中性色、无中文、无箭头
   const stealthSettings = { ...settings, stealthMode: true }
-  const stealthPrimary = buildPrimaryStatusBar(DEFAULT_WATCHLIST, ['CN:sh600519'], quotes, stealthSettings, 0)
-  assert.equal(stealthPrimary.tone, 'neutral')
-  assert.equal(stealthPrimary.text, '600519 1528.5 +1.42%')
-
-  const stealthMacro = buildMacroStatusBar(quotes, stealthSettings)
-  assert.match(stealthMacro.text, /GC 2664\.2 \+0\.78%/)
-  assert.match(stealthMacro.text, /CL 69\.45 -1\.12%/)
+  const stealthPrimary = buildStatusBars(
+    DEFAULT_WATCHLIST,
+    ['CN:sh600519'],
+    quotes,
+    stealthSettings,
+    0
+  )
+  assert.equal(stealthPrimary.items[0].tone, 'neutral')
+  assert.match(stealthPrimary.items[0].text, /^600519 1528\.5 \+1\.42%/)
 })
 
 test('设置值会校验并归一化到插件支持的范围', () => {
@@ -163,14 +159,12 @@ test('设置值会校验并归一化到插件支持的范围', () => {
     refreshIntervalSec: 120,
     colorScheme: 'global',
     statusBarMode: 'rotate',
-    showMacroBar: false,
     stealthMode: true,
   })
   assert.deepEqual(settings, {
     refreshIntervalSec: 60,
     colorScheme: 'global',
     statusBarMode: 'rotate',
-    showMacroBar: false,
     stealthMode: true,
   })
 
@@ -203,34 +197,25 @@ test('状态栏遵守 Orca 的文本与 Tooltip 长度上限', () => {
   const settings = {
     refreshIntervalSec: 5,
     colorScheme: 'cn',
-    statusBarMode: 'pinned',
-    showMacroBar: true,
+    statusBarMode: 'multiple',
     stealthMode: false,
   }
 
-  const primary = buildPrimaryStatusBar(
+  const primary = buildStatusBars(
     DEFAULT_WATCHLIST,
     DEFAULT_WATCHLIST.map((item) => item.id),
     quotes,
     settings,
     0
   )
-  assert.ok(Array.from(primary.text).length <= MAX_STATUS_BAR_TEXT_LENGTH)
-  assert.ok(Array.from(primary.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
-  assert.match(primary.tooltip, /贵州茅台/)
-  const longWatchlist = Array.from({ length: 30 }, (_, index) => ({
-    ...DEFAULT_WATCHLIST[index % DEFAULT_WATCHLIST.length],
-    id: `US:T${index}`,
-    code: `T${index}`,
-    name: `Long Instrument Name ${index}`,
-    yahooSymbol: `T${index}`,
-  }))
-  const longQuotes = Object.fromEntries(
-    longWatchlist.map((item) => [item.id, { ...quotes[DEFAULT_WATCHLIST[0].id], id: item.id, code: item.code, name: item.name }])
-  )
-  const longPrimary = buildPrimaryStatusBar(longWatchlist, [], longQuotes, settings, 0)
-  assert.ok(Array.from(longPrimary.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
-  assert.match(longPrimary.tooltip, /…另有/)
+  for (const item of primary.items) {
+    assert.ok(Array.from(item.text).length <= MAX_STATUS_BAR_TEXT_LENGTH)
+    assert.ok(Array.from(item.tooltip).length <= MAX_STATUS_BAR_TOOLTIP_LENGTH)
+  }
+  assert.equal(primary.items.length, 1)
+  assert.match(primary.items[0].text, /贵州茅台/)
+  assert.match(primary.items[0].text, /宁德时代/)
+  assert.match(primary.items[0].text, /腾讯控股/)
 })
 
 test('搜索解析支持拼音联想与交易所前缀代码', async () => {
@@ -257,4 +242,54 @@ test('搜索解析支持拼音联想与交易所前缀代码', async () => {
   assert.equal(deduped.length, 2)
   assert.equal(deduped[0]?.symbol, 'CN:sz002594')
   assert.equal(deduped[1]?.symbol, 'hk01211')
+})
+
+test('ETF 搜索保留 ETF 类型并可生成可报价标的', async () => {
+  const raw = 'v_hint="sh~588170~\\u79d1\\u521b\\u534a\\u5bfc\\u4f53ETF\\u534e\\u590f~kcbdtetfhx~ETF"'
+  const [result] = parseTencentSearch(raw)
+  assert.equal(result?.market, 'ETF')
+  assert.equal(result?.exchange, 'ETF')
+
+  const instrument = suggestionToInstrument(result)
+  assert.equal(instrument.id, 'CN:sh588170')
+  assert.equal(instrument.market, 'ETF')
+  assert.equal(instrument.tencentSymbol, 'sh588170')
+  assert.equal(instrument.code, '588170')
+})
+
+test('底部多槽位排除大盘与金油，ETF 仍可钉选', async () => {
+  const etf = suggestionToInstrument({
+    symbol: 'sh588170',
+    name: '科创半导体ETF华夏',
+    market: 'ETF',
+    exchange: 'ETF',
+    source: 'remote',
+  })
+  const item = {
+    id: etf.id,
+    code: etf.code,
+    name: etf.name,
+    market: etf.market,
+    currency: 'CNY',
+    price: 0.815,
+    prevClose: 0.801,
+    change: 0.014,
+    changePercent: 1.75,
+    open: 0.793,
+    high: 0.821,
+    low: 0.789,
+    volume: 1,
+    marketState: 'OPEN',
+    updatedAt: Date.now(),
+    source: 'tencent',
+  }
+  const bars = buildStatusBars(
+    [...DEFAULT_WATCHLIST, etf],
+    ['COMMODITY:GC=F', 'IDX:^GSPC', etf.id],
+    { 'COMMODITY:GC=F': item, 'IDX:^GSPC': item, [etf.id]: item },
+    { refreshIntervalSec: 5, colorScheme: 'cn', statusBarMode: 'multiple', stealthMode: false },
+    0
+  )
+  assert.equal(bars.items.length, 1)
+  assert.match(bars.items[0].text, /科创半导体ETF华夏/)
 })

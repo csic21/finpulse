@@ -46,8 +46,7 @@ const previewState: SnapshotPayload = {
   settings: {
     refreshIntervalSec: 5,
     colorScheme: 'cn',
-    statusBarMode: 'pinned',
-    showMacroBar: true,
+    statusBarMode: 'multiple',
     stealthMode: false,
   },
   lastUpdatedAt: Date.now(),

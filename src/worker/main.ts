@@ -13,7 +13,7 @@ import type {
 } from '../shared/types.ts'
 import { fetchKlineBars } from './providers/klines.ts'
 import { fetchAllQuotes } from './providers/quotes.ts'
-import { buildMacroStatusBar, buildPrimaryStatusBar, type StatusBarPayload } from './statusBar.ts'
+import { buildStatusBars, type StatusBarPayload } from './statusBar.ts'
 
 /** 轻量 Orca Worker API 兼容接口声明 */
 interface OrcaWorkerApi {
@@ -43,7 +43,7 @@ const STORAGE_WATCHLIST_KEY = 'finpulse.watchlist.v1'
 
 const DEFAULT_WATCHLIST_STATE: WatchlistState = {
   items: DEFAULT_WATCHLIST,
-  pinnedIds: ['CN:sh600519', 'US:NVDA', 'COMMODITY:GC=F'],
+  pinnedIds: ['CN:sh600519', 'US:NVDA', 'HK:00700'],
   selectedId: 'CN:sh600519',
 }
 
@@ -82,7 +82,14 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         Array.isArray(savedWatchlist.value.items) &&
         savedWatchlist.value.items.length > 0
       ) {
-        watchlistState = savedWatchlist.value
+        const saved = savedWatchlist.value
+        watchlistState = {
+          ...saved,
+          pinnedIds:
+            saved.pinnedIds.length >= 2
+              ? saved.pinnedIds
+              : [...new Set([...saved.pinnedIds, ...DEFAULT_WATCHLIST_STATE.pinnedIds])].slice(0, 3),
+        }
       }
       if (
         savedWatchlist?.value &&
@@ -140,16 +147,31 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
   }
 
+  async function hideStatusBar(id: string): Promise<void> {
+    try {
+      if (orca.host.has && !orca.host.has('statusBar.update')) return
+      await orca.host.call('statusBar.update', { id, visible: false })
+    } catch {
+      // An older Orca may not know this slot; it is already absent from the manifest.
+    }
+  }
+
   async function updateStatusBars(): Promise<void> {
-    const primary = buildPrimaryStatusBar(
+    const batch = buildStatusBars(
       watchlistState.items,
       watchlistState.pinnedIds,
       quotes,
       settings,
       rotateCursor
     )
-    const macro = buildMacroStatusBar(quotes, settings)
-    await Promise.all([pushStatusBar(primary), pushStatusBar(macro)])
+    const calls: Promise<void>[] = []
+    for (let index = 0; index < 3; index += 1) {
+      const id = `finpulse-slot-${index + 1}`
+      const item = batch.items.find((candidate) => candidate.id === id)
+      calls.push(item ? pushStatusBar(item) : hideStatusBar(id))
+    }
+    calls.push(hideStatusBar('finpulse-ticker'), hideStatusBar('finpulse-macro'))
+    await Promise.all(calls)
   }
 
   function buildSnapshot(): SnapshotPayload {
@@ -327,7 +349,22 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   })
 
   orca.commands?.register('finpulse.next-ticker', async () => {
+    const candidates = watchlistState.items.filter(
+      (item) => item.market !== 'INDEX' && item.market !== 'COMMODITY'
+    )
+    if (candidates.length === 0) return { ok: true, cursor: rotateCursor }
+    const pinned = watchlistState.pinnedIds
+      .map((id) => candidates.find((item) => item.id === id))
+      .filter((item): item is (typeof candidates)[number] => Boolean(item))
+    const selected = pinned.length > 0 ? pinned : candidates.slice(0, 3)
+    const nextPinned = Array.from({ length: 3 }, (_, index) => {
+      const current = selected[index % selected.length]
+      const currentIndex = candidates.findIndex((item) => item.id === current?.id)
+      return candidates[(currentIndex + 1 + candidates.length) % candidates.length].id
+    })
+    watchlistState.pinnedIds = nextPinned
     rotateCursor += 1
+    await saveWatchlist()
     await updateStatusBars()
     return { ok: true, cursor: rotateCursor }
   })

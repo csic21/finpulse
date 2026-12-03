@@ -238,7 +238,24 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
   )
   if (builtIn) return builtIn
 
-  // 2. A 股：sh/sz/bj 前缀或纯 6 位数字
+  // 2. 沪深交易所 ETF：常见 51x/56x/58x 与 159xxx。
+  const etfMatch = lower.match(/^(sh|sz)?((?:5[1-8]\d{4})|(?:159\d{3}))$/)
+  if (etfMatch) {
+    const code = etfMatch[2]
+    const prefix = etfMatch[1] || (code.startsWith('159') ? 'sz' : 'sh')
+    return {
+      id: `CN:${prefix}${code}`,
+      code,
+      name: customName?.trim() || `${prefix.toUpperCase()}${code}`,
+      market: 'ETF',
+      tencentSymbol: `${prefix}${code}`,
+      eastmoneySecId: `${prefix === 'sh' ? '1' : '0'}.${code}`,
+      yahooSymbol: `${code}${prefix === 'sh' ? '.SS' : '.SZ'}`,
+      currency: 'CNY',
+    }
+  }
+
+  // 3. A 股：sh/sz/bj 前缀或纯 6 位数字
   const cnMatch = lower.match(/^(sh|sz|bj)?(\d{6})$/)
   if (cnMatch) {
     const code = cnMatch[2]
@@ -257,7 +274,7 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
     }
   }
 
-  // 3. 港股：hk 前缀 / .HK 后缀 / 纯 4-5 位数字
+  // 4. 港股：hk 前缀 / .HK 后缀 / 纯 4-5 位数字
   const hkMatch = upper.match(/^(?:HK)?(\d{4,5})(?:\.HK)?$/)
   if (hkMatch) {
     const padded5 = hkMatch[1].padStart(5, '0')
@@ -273,7 +290,7 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
     }
   }
 
-  // 4. 期货/黄金原油/外汇（带 =F 或 =X）
+  // 5. 期货/黄金原油/外汇（带 =F 或 =X）
   if (upper.endsWith('=F') || upper.endsWith('=X')) {
     return {
       id: `COMMODITY:${upper}`,
@@ -286,7 +303,7 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
     }
   }
 
-  // 5. 指数（^ 开头）
+  // 6. 指数（^ 开头）
   if (upper.startsWith('^')) {
     return {
       id: `IDX:${upper}`,
@@ -298,7 +315,7 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
     }
   }
 
-  // 6. 美股（字母、数字、点或横杠，如 AAPL / BRK-B）
+  // 7. 美股（字母、数字、点或横杠，如 AAPL / BRK-B）
   if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) {
     return {
       id: `US:${upper}`,

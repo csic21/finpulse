@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "finpulse",
   "name": "FinPulse",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "多市场实时金融行情插件：支持 A 股、港股、美股、全球大盘指数及黄金原油，提供底部状态栏实时盯盘、自选管理与 K 线技术指标分析（MA / MACD / KDJ）。",
   "author": {
     "name": "FinPulse Contributors"
@@ -30,18 +30,11 @@
     ],
     "statusBarItems": [
       {
-        "id": "finpulse-ticker",
+        "id": "finpulse-slot-1",
         "text": "FinPulse · 加载中",
         "icon": "activity",
-        "tooltip": "FinPulse 实时行情",
+        "tooltip": "FinPulse 实时自选（最多 3 个标的）",
         "command": "finpulse.next-ticker"
-      },
-      {
-        "id": "finpulse-macro",
-        "text": "金油/大盘",
-        "icon": "gauge",
-        "tooltip": "FinPulse 大盘与金油",
-        "command": "finpulse.refresh"
       }
     ],
     "commands": [
@@ -79,15 +72,9 @@
         "key": "statusBarMode",
         "title": "底部状态栏显示模式",
         "type": "string",
-        "default": "pinned",
-        "enum": ["pinned", "rotate"],
-        "enumLabels": ["固定钉选标的", "自选股自动轮播"]
-      },
-      {
-        "key": "showMacroBar",
-        "title": "底部第二槽位显示大盘/黄金原油",
-        "type": "boolean",
-        "default": true
+        "default": "multiple",
+        "enum": ["multiple", "rotate"],
+        "enumLabels": ["多个钉选标的（合并显示）", "自选标的自动轮播"]
       },
       {
         "key": "stealthMode",

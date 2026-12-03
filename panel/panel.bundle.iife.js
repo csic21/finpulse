@@ -13233,6 +13233,21 @@
 		const lower = input.toLowerCase();
 		const builtIn = [...GLOBAL_INSTRUMENTS, ...DEFAULT_WATCHLIST].find((item) => item.id.toUpperCase() === upper || item.code.toUpperCase() === upper || item.yahooSymbol.toUpperCase() === upper || item.name === input);
 		if (builtIn) return builtIn;
+		const etfMatch = lower.match(/^(sh|sz)?((?:5[1-8]\d{4})|(?:159\d{3}))$/);
+		if (etfMatch) {
+			const code = etfMatch[2];
+			const prefix = etfMatch[1] || (code.startsWith("159") ? "sz" : "sh");
+			return {
+				id: `CN:${prefix}${code}`,
+				code,
+				name: customName?.trim() || `${prefix.toUpperCase()}${code}`,
+				market: "ETF",
+				tencentSymbol: `${prefix}${code}`,
+				eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+				yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+				currency: "CNY"
+			};
+		}
 		const cnMatch = lower.match(/^(sh|sz|bj)?(\d{6})$/);
 		if (cnMatch) {
 			const code = cnMatch[2];
@@ -13471,11 +13486,12 @@
 			if (!code || !name) continue;
 			if (marketType === "jj") continue;
 			const market = marketFromTencent(marketType, code);
+			const isEtf = fields[4] === "ETF";
 			suggestions.push({
 				symbol: normalizeSymbol(marketType, code),
 				name: marketType === "us_med" ? `${name} (${exchangeLabel(marketType, market)})` : name,
-				market,
-				exchange: marketTypeLabel(marketType, exchangeLabel(marketType, market)),
+				market: isEtf ? "ETF" : market,
+				exchange: isEtf ? "ETF" : marketTypeLabel(marketType, exchangeLabel(marketType, market)),
 				source: "remote"
 			});
 		}
@@ -13514,7 +13530,7 @@
 			symbol: item.id,
 			name: item.name,
 			market: item.market,
-			exchange: item.market === "CN" ? "A股" : item.market === "HK" ? "港股" : item.market === "US" ? "美股" : item.market === "COMMODITY" ? "商品" : "指数",
+			exchange: item.market === "CN" ? "A股" : item.market === "ETF" ? "ETF" : item.market === "HK" ? "港股" : item.market === "US" ? "美股" : item.market === "COMMODITY" ? "商品" : "指数",
 			source: "local"
 		}));
 	}
@@ -13545,6 +13561,37 @@
 		return merged;
 	}
 	function suggestionToInstrument(suggestion) {
+		if (suggestion.market === "ETF") {
+			const prefixed = suggestion.symbol.match(/^(sh|sz)(\d{5,6})$/i);
+			if (prefixed) {
+				const prefix = prefixed[1].toLowerCase();
+				const code = prefixed[2];
+				return {
+					id: `CN:${prefix}${code}`,
+					code,
+					name: suggestion.name,
+					market: "ETF",
+					tencentSymbol: `${prefix}${code}`,
+					eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+					yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+					currency: "CNY"
+				};
+			}
+			const code = suggestion.symbol.match(/^\d{5,6}$/)?.[0];
+			if (code) {
+				const prefix = code.startsWith("159") ? "sz" : "sh";
+				return {
+					id: `CN:${prefix}${code}`,
+					code,
+					name: suggestion.name,
+					market: "ETF",
+					tencentSymbol: `${prefix}${code}`,
+					eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+					yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+					currency: "CNY"
+				};
+			}
+		}
 		const canonicalPrefix = suggestion.symbol.match(/^(CN|HK|US|IDX|COMMODITY):(.+)$/i);
 		if (canonicalPrefix) {
 			const prefix = canonicalPrefix[1].toUpperCase();
@@ -13647,8 +13694,7 @@
 		settings: {
 			refreshIntervalSec: 5,
 			colorScheme: "cn",
-			statusBarMode: "pinned",
-			showMacroBar: true,
+			statusBarMode: "multiple",
 			stealthMode: false
 		},
 		lastUpdatedAt: Date.now()
@@ -13871,6 +13917,7 @@
 		CN: "A股",
 		HK: "港股",
 		US: "美股",
+		ETF: "ETF",
 		INDEX: "指数",
 		COMMODITY: "商品"
 	};
@@ -13917,7 +13964,6 @@
 	let loading = true;
 	let mainView = "chart";
 	let mobileTab = "watchlist";
-	let activeFilter = "ALL";
 	let activeInterval = "1d";
 	const activeIndicators = /* @__PURE__ */ new Set([
 		"MA",
@@ -14034,7 +14080,7 @@
 		if (!snapshot) return;
 		const stealth = isStealth();
 		const container = document.getElementById("watchlist-rows");
-		const items = activeFilter === "ALL" ? snapshot.watchlist.items : snapshot.watchlist.items.filter((i) => i.market === activeFilter);
+		const items = snapshot.watchlist.items;
 		document.getElementById("watchlist-count").textContent = loading ? "…" : String(items.length);
 		if (items.length === 0) {
 			container.innerHTML = loading ? `<div class="tv-list-loading"><span class="tv-spinner"></span><span>正在同步自选与行情…</span></div>` : `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`;
@@ -14496,13 +14542,6 @@
 			btn.addEventListener("click", () => {
 				setMobileTab(btn.getAttribute("data-tab"));
 			});
-		});
-		document.getElementById("market-filters").addEventListener("click", (e) => {
-			const btn = e.target.closest(".tv-filter");
-			if (!btn) return;
-			activeFilter = btn.getAttribute("data-filter") || "ALL";
-			document.querySelectorAll(".tv-filter").forEach((c) => c.classList.toggle("active", c === btn));
-			renderWatchlist();
 		});
 		document.getElementById("add-form").addEventListener("submit", async (e) => {
 			e.preventDefault();

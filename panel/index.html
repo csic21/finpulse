@@ -52,30 +52,23 @@
         </div>
 
         <form id="add-form" class="tv-search">
-          <svg class="tv-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input
-            id="add-input"
-            class="tv-search-input"
-            type="text"
-            placeholder="搜索代码 / 名称 / 拼音，如 by、比亚、茅台"
-            autocomplete="off"
-            aria-autocomplete="list"
-            aria-controls="search-suggestions"
-            aria-expanded="false"
-          />
+          <div class="tv-search-field">
+            <svg class="tv-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input
+              id="add-input"
+              class="tv-search-input"
+              type="text"
+              placeholder="搜索代码 / 名称 / 拼音，如 by、比亚、茅台"
+              autocomplete="off"
+              aria-autocomplete="list"
+              aria-controls="search-suggestions"
+              aria-expanded="false"
+            />
+            <div id="search-suggestions" class="tv-search-suggestions hidden" role="listbox"></div>
+          </div>
           <button type="submit" class="tv-search-btn">+</button>
         </form>
-        <div id="search-suggestions" class="tv-search-suggestions hidden" role="listbox"></div>
         <div id="add-error" class="tv-error hidden"></div>
-
-        <div id="market-filters" class="tv-filter-bar">
-          <button class="tv-filter active" data-filter="ALL">全部</button>
-          <button class="tv-filter" data-filter="CN">A股</button>
-          <button class="tv-filter" data-filter="HK">港股</button>
-          <button class="tv-filter" data-filter="US">美股</button>
-          <button class="tv-filter" data-filter="COMMODITY">金油</button>
-          <button class="tv-filter" data-filter="INDEX">指数</button>
-        </div>
 
         <div class="tv-list-header">
           <span>自选行情</span>

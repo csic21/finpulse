@@ -74,12 +74,13 @@ export function parseTencentSearch(payload: string): InstrumentSuggestion[] {
     if (!code || !name) continue
     if (marketType === 'jj') continue
     const market = marketFromTencent(marketType, code)
+    const isEtf = fields[4] === 'ETF'
 
     suggestions.push({
       symbol: normalizeSymbol(marketType, code),
       name: marketType === 'us_med' ? `${name} (${exchangeLabel(marketType, market)})` : name,
-      market,
-      exchange: marketTypeLabel(marketType, exchangeLabel(marketType, market)),
+      market: isEtf ? 'ETF' : market,
+      exchange: isEtf ? 'ETF' : marketTypeLabel(marketType, exchangeLabel(marketType, market)),
       source: 'remote',
     })
   }
@@ -123,6 +124,8 @@ function localSuggestions(query: string): InstrumentSuggestion[] {
       exchange:
         item.market === 'CN'
           ? 'A股'
+          : item.market === 'ETF'
+            ? 'ETF'
           : item.market === 'HK'
             ? '港股'
             : item.market === 'US'
@@ -173,6 +176,38 @@ export async function searchInstruments(query: string): Promise<InstrumentSugges
 }
 
 export function suggestionToInstrument(suggestion: InstrumentSuggestion): Instrument {
+  if (suggestion.market === 'ETF') {
+    const prefixed = suggestion.symbol.match(/^(sh|sz)(\d{5,6})$/i)
+    if (prefixed) {
+      const prefix = prefixed[1].toLowerCase()
+      const code = prefixed[2]
+      return {
+        id: `CN:${prefix}${code}`,
+        code,
+        name: suggestion.name,
+        market: 'ETF',
+        tencentSymbol: `${prefix}${code}`,
+        eastmoneySecId: `${prefix === 'sh' ? '1' : '0'}.${code}`,
+        yahooSymbol: `${code}${prefix === 'sh' ? '.SS' : '.SZ'}`,
+        currency: 'CNY',
+      }
+    }
+    const code = suggestion.symbol.match(/^\d{5,6}$/)?.[0]
+    if (code) {
+      const prefix = code.startsWith('159') ? 'sz' : 'sh'
+      return {
+        id: `CN:${prefix}${code}`,
+        code,
+        name: suggestion.name,
+        market: 'ETF',
+        tencentSymbol: `${prefix}${code}`,
+        eastmoneySecId: `${prefix === 'sh' ? '1' : '0'}.${code}`,
+        yahooSymbol: `${code}${prefix === 'sh' ? '.SS' : '.SZ'}`,
+        currency: 'CNY',
+      }
+    }
+  }
+
   const canonicalPrefix = suggestion.symbol.match(/^(CN|HK|US|IDX|COMMODITY):(.+)$/i)
   if (canonicalPrefix) {
     const prefix = canonicalPrefix[1].toUpperCase()

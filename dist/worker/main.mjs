@@ -216,6 +216,21 @@ function parseUserSymbol(rawInput, customName) {
 	const lower = input.toLowerCase();
 	const builtIn = [...GLOBAL_INSTRUMENTS, ...DEFAULT_WATCHLIST].find((item) => item.id.toUpperCase() === upper || item.code.toUpperCase() === upper || item.yahooSymbol.toUpperCase() === upper || item.name === input);
 	if (builtIn) return builtIn;
+	const etfMatch = lower.match(/^(sh|sz)?((?:5[1-8]\d{4})|(?:159\d{3}))$/);
+	if (etfMatch) {
+		const code = etfMatch[2];
+		const prefix = etfMatch[1] || (code.startsWith("159") ? "sz" : "sh");
+		return {
+			id: `CN:${prefix}${code}`,
+			code,
+			name: customName?.trim() || `${prefix.toUpperCase()}${code}`,
+			market: "ETF",
+			tencentSymbol: `${prefix}${code}`,
+			eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+			yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+			currency: "CNY"
+		};
+	}
 	const cnMatch = lower.match(/^(sh|sz|bj)?(\d{6})$/);
 	if (cnMatch) {
 		const code = cnMatch[2];
@@ -402,8 +417,7 @@ function summarizeIndicators(bars) {
 const DEFAULT_SETTINGS = {
 	refreshIntervalSec: 5,
 	colorScheme: "cn",
-	statusBarMode: "pinned",
-	showMacroBar: true,
+	statusBarMode: "multiple",
 	stealthMode: false
 };
 function normalizeSettings(raw) {
@@ -411,8 +425,7 @@ function normalizeSettings(raw) {
 	return {
 		refreshIntervalSec: Number.isFinite(interval) ? Math.max(3, Math.min(60, interval)) : DEFAULT_SETTINGS.refreshIntervalSec,
 		colorScheme: raw.colorScheme === "global" ? "global" : "cn",
-		statusBarMode: raw.statusBarMode === "rotate" ? "rotate" : "pinned",
-		showMacroBar: typeof raw.showMacroBar === "boolean" ? raw.showMacroBar : DEFAULT_SETTINGS.showMacroBar,
+		statusBarMode: raw.statusBarMode === "rotate" ? "rotate" : "multiple",
 		stealthMode: typeof raw.stealthMode === "boolean" ? raw.stealthMode : DEFAULT_SETTINGS.stealthMode
 	};
 }
@@ -472,11 +485,12 @@ function parseTencentSearch(payload) {
 		if (!code || !name) continue;
 		if (marketType === "jj") continue;
 		const market = marketFromTencent(marketType, code);
+		const isEtf = fields[4] === "ETF";
 		suggestions.push({
 			symbol: normalizeSymbol(marketType, code),
 			name: marketType === "us_med" ? `${name} (${exchangeLabel(marketType, market)})` : name,
-			market,
-			exchange: marketTypeLabel(marketType, exchangeLabel(marketType, market)),
+			market: isEtf ? "ETF" : market,
+			exchange: isEtf ? "ETF" : marketTypeLabel(marketType, exchangeLabel(marketType, market)),
 			source: "remote"
 		});
 	}
@@ -515,7 +529,7 @@ function localSuggestions(query) {
 		symbol: item.id,
 		name: item.name,
 		market: item.market,
-		exchange: item.market === "CN" ? "A股" : item.market === "HK" ? "港股" : item.market === "US" ? "美股" : item.market === "COMMODITY" ? "商品" : "指数",
+		exchange: item.market === "CN" ? "A股" : item.market === "ETF" ? "ETF" : item.market === "HK" ? "港股" : item.market === "US" ? "美股" : item.market === "COMMODITY" ? "商品" : "指数",
 		source: "local"
 	}));
 }
@@ -546,6 +560,37 @@ async function searchInstruments(query) {
 	return merged;
 }
 function suggestionToInstrument(suggestion) {
+	if (suggestion.market === "ETF") {
+		const prefixed = suggestion.symbol.match(/^(sh|sz)(\d{5,6})$/i);
+		if (prefixed) {
+			const prefix = prefixed[1].toLowerCase();
+			const code = prefixed[2];
+			return {
+				id: `CN:${prefix}${code}`,
+				code,
+				name: suggestion.name,
+				market: "ETF",
+				tencentSymbol: `${prefix}${code}`,
+				eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+				yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+				currency: "CNY"
+			};
+		}
+		const code = suggestion.symbol.match(/^\d{5,6}$/)?.[0];
+		if (code) {
+			const prefix = code.startsWith("159") ? "sz" : "sh";
+			return {
+				id: `CN:${prefix}${code}`,
+				code,
+				name: suggestion.name,
+				market: "ETF",
+				tencentSymbol: `${prefix}${code}`,
+				eastmoneySecId: `${prefix === "sh" ? "1" : "0"}.${code}`,
+				yahooSymbol: `${code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+				currency: "CNY"
+			};
+		}
+	}
 	const canonicalPrefix = suggestion.symbol.match(/^(CN|HK|US|IDX|COMMODITY):(.+)$/i);
 	if (canonicalPrefix) {
 		const prefix = canonicalPrefix[1].toUpperCase();
@@ -792,7 +837,7 @@ function inferMarketState(instrument, rawState) {
 	const utcDay = now.getUTCDay();
 	if (utcDay === 0 || utcDay === 6) return "CLOSED";
 	const bjMinutes = (now.getUTCHours() + 8) % 24 * 60 + now.getUTCMinutes();
-	if (instrument.market === "CN" || instrument.market === "INDEX" && instrument.currency === "CNY") return bjMinutes >= 570 && bjMinutes <= 690 || bjMinutes >= 780 && bjMinutes <= 900 ? "OPEN" : "CLOSED";
+	if (instrument.market === "CN" || instrument.market === "ETF" || instrument.market === "INDEX" && instrument.currency === "CNY") return bjMinutes >= 570 && bjMinutes <= 690 || bjMinutes >= 780 && bjMinutes <= 900 ? "OPEN" : "CLOSED";
 	if (instrument.market === "HK" || instrument.currency === "HKD") return bjMinutes >= 570 && bjMinutes <= 720 || bjMinutes >= 780 && bjMinutes <= 960 ? "OPEN" : "CLOSED";
 	return "OPEN";
 }
@@ -948,117 +993,46 @@ function formatPct(pct) {
 	if (!Number.isFinite(pct)) return "--";
 	return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
 }
-function resolveTone(changePercent, settings) {
-	if (settings.stealthMode || Math.abs(changePercent) < .005) return "neutral";
-	const isUp = changePercent > 0;
-	if (settings.colorScheme === "cn") return isUp ? "danger" : "success";
-	return isUp ? "success" : "danger";
-}
 /**
-* 构建底部主状态栏（钉选标的或自选轮播）及悬停全量自选 Tooltip
-* 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字
+* 构建多个钉选标的槽位；没有钉选时回退到自选列表。
+* 低调模式（stealthMode）下：纯中性灰、无涨跌箭头、仅显示代码与数字。
 */
-function buildPrimaryStatusBar(watchlist, pinnedIds, quotes, settings, cursorIndex) {
-	const candidates = settings.statusBarMode === "rotate" ? watchlist : watchlist.filter((item) => pinnedIds.includes(item.id));
-	const pool = candidates.length > 0 ? candidates : watchlist;
-	if (pool.length === 0) return {
-		id: "finpulse-ticker",
-		text: limitText(settings.stealthMode ? "metrics: idle" : "FinPulse · 暂无自选", 64),
+function buildStatusBars(watchlist, pinnedIds, quotes, settings, cursorIndex) {
+	const candidates = watchlist.filter((item) => item.market !== "INDEX" && item.market !== "COMMODITY");
+	const pinnedCandidates = pinnedIds.map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
+	const slots = [...pinnedCandidates, ...candidates.filter((item) => !pinnedCandidates.some((pinned) => pinned.id === item.id))].slice(0, 3);
+	if (slots.length === 0) return { items: [{
+		id: "finpulse-slot-1",
+		text: settings.stealthMode ? "metrics: idle" : "FinPulse · 暂无自选",
 		tooltip: "打开 FinPulse 面板添加自选标的",
 		tone: "neutral",
 		visible: true
-	};
-	const active = pool[cursorIndex % pool.length];
-	const quote = quotes[active.id];
-	let text;
-	if (!quote) text = settings.stealthMode ? `${active.code} --` : `${active.name} 加载中...`;
-	else if (settings.stealthMode) text = `${active.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`;
-	else {
-		const arrow = Math.abs(quote.changePercent) < .005 ? "" : quote.changePercent > 0 ? "▲" : "▼";
-		text = `${active.name} ${formatPrice(quote.price)} ${arrow}${formatPct(quote.changePercent)}`;
+	}] };
+	if (settings.statusBarMode === "rotate" && candidates.length > 0) {
+		const start = cursorIndex % candidates.length;
+		return { items: [buildCombinedBar([...candidates.slice(start), ...candidates.slice(0, start)].slice(0, 3), quotes, settings)] };
 	}
-	const tooltipHeader = [settings.stealthMode ? "Metrics Snapshot (Click to cycle)" : "FinPulse 实时自选（点击切换底部标的）", ""];
-	const tooltipEntries = [];
-	for (const item of watchlist) {
-		const q = quotes[item.id];
-		const label = settings.stealthMode ? item.code : `${item.name} (${item.code})`;
-		const pinMark = pinnedIds.includes(item.id) ? settings.stealthMode ? "* " : "📌 " : "  ";
-		if (q) tooltipEntries.push(`${pinMark}${label}: ${formatPrice(q.price)} ${formatPct(q.changePercent)}`);
-		else tooltipEntries.push(`${pinMark}${label}: --`);
-	}
-	const tooltip = fitTooltip([...tooltipHeader, ...tooltipEntries]);
-	return {
-		id: "finpulse-ticker",
-		text: limitText(text, 64),
-		tooltip,
-		tone: quote ? resolveTone(quote.changePercent, settings) : "neutral",
-		visible: true
-	};
+	return { items: [buildCombinedBar(slots, quotes, settings)] };
 }
-/**
-* 构建底部第二槽位：黄金 + 原油 + 核心大盘脉搏
-*/
-function buildMacroStatusBar(quotes, settings) {
-	if (!settings.showMacroBar) return {
-		id: "finpulse-macro",
-		text: "",
-		tooltip: "",
-		tone: "neutral",
-		visible: false
-	};
-	const gold = quotes["COMMODITY:GC=F"];
-	const wti = quotes["COMMODITY:CL=F"];
-	const sh = quotes["CN:sh000001"];
-	const spx = quotes["IDX:^GSPC"];
-	const segments = [];
-	if (gold) {
-		const label = settings.stealthMode ? "GC" : "金";
-		segments.push(`${label} ${formatPrice(gold.price)} ${formatPct(gold.changePercent)}`);
-	}
-	if (wti) {
-		const label = settings.stealthMode ? "CL" : "油";
-		segments.push(`${label} ${formatPrice(wti.price)} ${formatPct(wti.changePercent)}`);
-	}
-	if (segments.length === 0 && sh) {
-		const label = settings.stealthMode ? "SH" : "沪指";
-		segments.push(`${label} ${formatPrice(sh.price)} ${formatPct(sh.changePercent)}`);
-	}
-	const tooltipLines = [settings.stealthMode ? "Global Indices & Commodities" : "全球核心大盘 & 黄金原油", ""];
-	const macroList = [
-		{
-			label: settings.stealthMode ? "GC=F" : "COMEX黄金",
-			q: gold
-		},
-		{
-			label: settings.stealthMode ? "CL=F" : "WTI原油",
-			q: wti
-		},
-		{
-			label: settings.stealthMode ? "BZ=F" : "布伦特原油",
-			q: quotes["COMMODITY:BZ=F"]
-		},
-		{
-			label: settings.stealthMode ? "000001" : "上证指数",
-			q: sh
-		},
-		{
-			label: settings.stealthMode ? "HSI" : "恒生指数",
-			q: quotes["IDX:^HSI"]
-		},
-		{
-			label: settings.stealthMode ? "SPX" : "标普500",
-			q: spx
-		},
-		{
-			label: settings.stealthMode ? "IXIC" : "纳斯达克",
-			q: quotes["IDX:^IXIC"]
-		}
+function buildCombinedBar(instruments, quotes, settings) {
+	const segments = instruments.map((inst) => {
+		const quote = quotes[inst.id];
+		if (!quote) return settings.stealthMode ? `${inst.code} --` : `${inst.name} --`;
+		if (settings.stealthMode) return `${inst.code} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`;
+		return `${inst.name} ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}`;
+	});
+	const lines = [
+		settings.stealthMode ? "Metrics Snapshot" : "FinPulse 底部自选",
+		"",
+		...instruments.map((inst) => {
+			const quote = quotes[inst.id];
+			return quote ? `${settings.stealthMode ? inst.code : inst.name} (${inst.code}) ${formatPrice(quote.price)} ${formatPct(quote.changePercent)}` : `${inst.name} (${inst.code}) 行情加载中…`;
+		})
 	];
-	for (const row of macroList) if (row.q) tooltipLines.push(`${row.label}: ${formatPrice(row.q.price)}  ${formatPct(row.q.changePercent)}`);
 	return {
-		id: "finpulse-macro",
-		text: limitText(segments.length > 0 ? segments.join(" · ") : settings.stealthMode ? "sync..." : "金油/大盘加载中...", 64),
-		tooltip: fitTooltip(tooltipLines),
+		id: "finpulse-slot-1",
+		text: limitText(segments.join(" · "), 64),
+		tooltip: fitTooltip(lines),
 		tone: "neutral",
 		visible: true
 	};
@@ -1091,7 +1065,7 @@ const DEFAULT_WATCHLIST_STATE = {
 	pinnedIds: [
 		"CN:sh600519",
 		"US:NVDA",
-		"COMMODITY:GC=F"
+		"HK:00700"
 	],
 	selectedId: "CN:sh600519"
 };
@@ -1115,7 +1089,13 @@ async function activate(orca) {
 		}
 		try {
 			const savedWatchlist = await orca.host.call("storage.get", { key: STORAGE_WATCHLIST_KEY });
-			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) watchlistState = savedWatchlist.value;
+			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) {
+				const saved = savedWatchlist.value;
+				watchlistState = {
+					...saved,
+					pinnedIds: saved.pinnedIds.length >= 2 ? saved.pinnedIds : [.../* @__PURE__ */ new Set([...saved.pinnedIds, ...DEFAULT_WATCHLIST_STATE.pinnedIds])].slice(0, 3)
+				};
+			}
 			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length === 0) {
 				log("recovering empty watchlist with defaults");
 				watchlistState = { ...DEFAULT_WATCHLIST_STATE };
@@ -1165,10 +1145,25 @@ async function activate(orca) {
 			log(`statusBar.update(${payload.id}) skipped: ${String(err)}`);
 		}
 	}
+	async function hideStatusBar(id) {
+		try {
+			if (orca.host.has && !orca.host.has("statusBar.update")) return;
+			await orca.host.call("statusBar.update", {
+				id,
+				visible: false
+			});
+		} catch {}
+	}
 	async function updateStatusBars() {
-		const primary = buildPrimaryStatusBar(watchlistState.items, watchlistState.pinnedIds, quotes, settings, rotateCursor);
-		const macro = buildMacroStatusBar(quotes, settings);
-		await Promise.all([pushStatusBar(primary), pushStatusBar(macro)]);
+		const batch = buildStatusBars(watchlistState.items, watchlistState.pinnedIds, quotes, settings, rotateCursor);
+		const calls = [];
+		for (let index = 0; index < 3; index += 1) {
+			const id = `finpulse-slot-${index + 1}`;
+			const item = batch.items.find((candidate) => candidate.id === id);
+			calls.push(item ? pushStatusBar(item) : hideStatusBar(id));
+		}
+		calls.push(hideStatusBar("finpulse-ticker"), hideStatusBar("finpulse-macro"));
+		await Promise.all(calls);
 	}
 	function buildSnapshot() {
 		return {
@@ -1302,7 +1297,21 @@ async function activate(orca) {
 		};
 	});
 	orca.commands?.register("finpulse.next-ticker", async () => {
+		const candidates = watchlistState.items.filter((item) => item.market !== "INDEX" && item.market !== "COMMODITY");
+		if (candidates.length === 0) return {
+			ok: true,
+			cursor: rotateCursor
+		};
+		const pinned = watchlistState.pinnedIds.map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
+		const selected = pinned.length > 0 ? pinned : candidates.slice(0, 3);
+		const nextPinned = Array.from({ length: 3 }, (_, index) => {
+			const current = selected[index % selected.length];
+			const currentIndex = candidates.findIndex((item) => item.id === current?.id);
+			return candidates[(currentIndex + 1 + candidates.length) % candidates.length].id;
+		});
+		watchlistState.pinnedIds = nextPinned;
 		rotateCursor += 1;
+		await saveWatchlist();
 		await updateStatusBars();
 		return {
 			ok: true,

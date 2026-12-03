@@ -16,6 +16,7 @@ const MARKET_LABELS: Record<MarketType, string> = {
   CN: 'A股',
   HK: '港股',
   US: '美股',
+  ETF: 'ETF',
   INDEX: '指数',
   COMMODITY: '商品',
 }
@@ -670,14 +671,6 @@ function bindEvents(): void {
     btn.addEventListener('click', () => {
       setMobileTab(btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global')
     })
-  })
-
-  document.getElementById('market-filters')!.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.tv-filter')
-    if (!btn) return
-    activeFilter = (btn.getAttribute('data-filter') as 'ALL' | MarketType) || 'ALL'
-    document.querySelectorAll('.tv-filter').forEach((c) => c.classList.toggle('active', c === btn))
-    renderWatchlist()
   })
 
   document.getElementById('add-form')!.addEventListener('submit', async (e) => {
