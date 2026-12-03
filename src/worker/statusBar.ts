@@ -85,6 +85,7 @@ export function buildStatusBars(
   // 底部只承载可交易自选，不把大盘/金油/指数混进状态栏。
   const candidates = watchlist.filter((item) => item.market !== 'INDEX' && item.market !== 'COMMODITY')
   const pinnedCandidates = pinnedIds
+    .filter((id, index, all) => all.indexOf(id) === index)
     .map((id) => candidates.find((item) => item.id === id))
     .filter((item): item is Instrument => Boolean(item))
   const slots = (pinnedCandidates.length > 0 ? pinnedCandidates : candidates).slice(

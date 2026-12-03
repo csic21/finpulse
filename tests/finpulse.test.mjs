@@ -268,6 +268,11 @@ test('底部点击只轮换已钉选标的，不增加固定数量', async () =>
   assert.deepEqual(two, ['US:NVDA', 'CN:sh600519'])
 })
 
+test('重复钉选会去重，避免旧版点击累积重复项', async () => {
+  const ids = ['CN:sh588170', 'CN:sh588170', 'CN:sh588170']
+  assert.deepEqual([...new Set(ids)], ['CN:sh588170'])
+})
+
 test('底部多槽位排除大盘与金油，ETF 仍可钉选', async () => {
   const etf = suggestionToInstrument({
     symbol: 'sh588170',

@@ -82,7 +82,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         Array.isArray(savedWatchlist.value.items) &&
         savedWatchlist.value.items.length > 0
       ) {
-        watchlistState = savedWatchlist.value
+        const saved = savedWatchlist.value
+        watchlistState = {
+          ...saved,
+          pinnedIds: [...new Set(saved.pinnedIds)],
+        }
       }
       if (
         savedWatchlist?.value &&

@@ -67,14 +67,14 @@ FinPulse 是 Orca 的 `trusted-worker` 插件：它会运行自己的 Node.js �
    或在终端执行：
 
    ```bash
-   orca plugin install csic21/finpulse@v0.1.4
+   orca plugin install csic21/finpulse@v0.1.5
    ```
 
 3. 安装结果应显示 publisher `csic21` 与仓库 `finpulse`。如果提示 `approval_required`（退出码 3），按 Orca 给出的 `--approve <fingerprint>` 命令重新执行；这个指纹绑定当前版本、文件与权限，不能预先写死。
 4. 打开 **Settings → Plugins** 中的 FinPulse，先确认设置，再点击 **显示 FinPulse 面板**（或运行 `orca plugin open csic21.finpulse --panel market-board`）。
 5. 需要底部盯盘时，在命令面板运行 `FinPulse: 切换底部显示标的`，或直接在面板内钉选标的。
 
-安装走 Git Tag，Orca 会固定安装到 `v0.1.4` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
+安装走 Git Tag，Orca 会固定安装到 `v0.1.5` 对应的精确 commit。插件打包产物 `dist/worker/main.mjs` 与 `panel/panel.bundle.iife.js` 已随 Tag 提交，因此不需要在 Orca 里先执行 `pnpm install` 或构建。
 
 ## 发布新版本
 

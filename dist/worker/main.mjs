@@ -1007,7 +1007,7 @@ function formatPct(pct) {
 */
 function buildStatusBars(watchlist, pinnedIds, quotes, settings, cursorIndex) {
 	const candidates = watchlist.filter((item) => item.market !== "INDEX" && item.market !== "COMMODITY");
-	const pinnedCandidates = pinnedIds.map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
+	const pinnedCandidates = pinnedIds.filter((id, index, all) => all.indexOf(id) === index).map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
 	const slots = (pinnedCandidates.length > 0 ? pinnedCandidates : candidates).slice(0, 3);
 	if (slots.length === 0) return { items: [{
 		id: "finpulse-slot-1",
@@ -1104,7 +1104,13 @@ async function activate(orca) {
 		}
 		try {
 			const savedWatchlist = await orca.host.call("storage.get", { key: STORAGE_WATCHLIST_KEY });
-			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) watchlistState = savedWatchlist.value;
+			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) {
+				const saved = savedWatchlist.value;
+				watchlistState = {
+					...saved,
+					pinnedIds: [...new Set(saved.pinnedIds)]
+				};
+			}
 			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length === 0) {
 				log("recovering empty watchlist with defaults");
 				watchlistState = { ...DEFAULT_WATCHLIST_STATE };
