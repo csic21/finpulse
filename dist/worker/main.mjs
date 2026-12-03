@@ -978,6 +978,14 @@ async function fetchAllQuotes(instruments) {
 	}
 	return quotes;
 }
+function rotatePinnedIds(pinnedIds, candidates) {
+	const tradableIds = new Set(candidates.map((item) => item.id));
+	const pinnedTradable = pinnedIds.filter((id) => tradableIds.has(id));
+	if (pinnedTradable.length < 2) return pinnedIds;
+	const rotated = [...pinnedTradable.slice(1), pinnedTradable[0]];
+	const hidden = pinnedIds.filter((id) => !pinnedTradable.includes(id));
+	return [...rotated, ...hidden];
+}
 function limitText(value, maxLength) {
 	const chars = Array.from(value);
 	if (chars.length <= maxLength) return value;
@@ -1096,13 +1104,7 @@ async function activate(orca) {
 		}
 		try {
 			const savedWatchlist = await orca.host.call("storage.get", { key: STORAGE_WATCHLIST_KEY });
-			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) {
-				const saved = savedWatchlist.value;
-				watchlistState = {
-					...saved,
-					pinnedIds: saved.pinnedIds.length >= 2 ? saved.pinnedIds : [.../* @__PURE__ */ new Set([...saved.pinnedIds, ...DEFAULT_WATCHLIST_STATE.pinnedIds])].slice(0, 3)
-				};
-			}
+			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) watchlistState = savedWatchlist.value;
 			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length === 0) {
 				log("recovering empty watchlist with defaults");
 				watchlistState = { ...DEFAULT_WATCHLIST_STATE };
@@ -1277,7 +1279,7 @@ async function activate(orca) {
 		const id = String(input.id || "");
 		if (watchlistState.pinnedIds.includes(id)) watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id);
 		else {
-			watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds];
+			watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds].slice(0, 3);
 			rotateCursor = 0;
 		}
 		await saveWatchlist();
@@ -1304,25 +1306,26 @@ async function activate(orca) {
 		};
 	});
 	orca.commands?.register("finpulse.next-ticker", async () => {
+		if (settings.statusBarMode === "rotate") {
+			rotateCursor += 1;
+			await updateStatusBars();
+			return {
+				ok: true,
+				cursor: rotateCursor
+			};
+		}
 		const candidates = watchlistState.items.filter((item) => item.market !== "INDEX" && item.market !== "COMMODITY");
-		if (candidates.length === 0) return {
+		const nextPinned = rotatePinnedIds(watchlistState.pinnedIds, candidates);
+		if (nextPinned === watchlistState.pinnedIds || nextPinned.join("\0") === watchlistState.pinnedIds.join("\0")) return {
 			ok: true,
-			cursor: rotateCursor
+			pinned: watchlistState.pinnedIds.length
 		};
-		const pinned = watchlistState.pinnedIds.map((id) => candidates.find((item) => item.id === id)).filter((item) => Boolean(item));
-		const selected = pinned.length > 0 ? pinned : candidates.slice(0, 3);
-		const nextPinned = Array.from({ length: 3 }, (_, index) => {
-			const current = selected[index % selected.length];
-			const currentIndex = candidates.findIndex((item) => item.id === current?.id);
-			return candidates[(currentIndex + 1 + candidates.length) % candidates.length].id;
-		});
 		watchlistState.pinnedIds = nextPinned;
-		rotateCursor += 1;
 		await saveWatchlist();
 		await updateStatusBars();
 		return {
 			ok: true,
-			cursor: rotateCursor
+			pinned: watchlistState.pinnedIds.length
 		};
 	});
 	orca.commands?.register("finpulse.toggle-stealth", async () => {

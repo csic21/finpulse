@@ -13,6 +13,7 @@ import {
   MAX_STATUS_BAR_TEXT_LENGTH,
   MAX_STATUS_BAR_TOOLTIP_LENGTH,
   buildStatusBars,
+  rotatePinnedIds,
 } from '../src/worker/statusBar.ts'
 
 test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指数', () => {
@@ -256,6 +257,15 @@ test('ETF 搜索保留 ETF 类型并可生成可报价标的', async () => {
   assert.equal(instrument.market, 'ETF')
   assert.equal(instrument.tencentSymbol, 'sh588170')
   assert.equal(instrument.code, '588170')
+})
+
+test('底部点击只轮换已钉选标的，不增加固定数量', async () => {
+  const candidates = DEFAULT_WATCHLIST
+  const one = rotatePinnedIds(['CN:sh600519'], candidates)
+  assert.deepEqual(one, ['CN:sh600519'])
+
+  const two = rotatePinnedIds(['CN:sh600519', 'US:NVDA'], candidates)
+  assert.deepEqual(two, ['US:NVDA', 'CN:sh600519'])
 })
 
 test('底部多槽位排除大盘与金油，ETF 仍可钉选', async () => {

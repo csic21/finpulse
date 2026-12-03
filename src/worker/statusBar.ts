@@ -17,6 +17,16 @@ export interface StatusBarBatch {
   items: StatusBarPayload[]
 }
 
+export function rotatePinnedIds(pinnedIds: string[], candidates: Instrument[]): string[] {
+  const tradableIds = new Set(candidates.map((item) => item.id))
+  const pinnedTradable = pinnedIds.filter((id) => tradableIds.has(id))
+  if (pinnedTradable.length < 2) return pinnedIds
+
+  const rotated = [...pinnedTradable.slice(1), pinnedTradable[0]]
+  const hidden = pinnedIds.filter((id) => !pinnedTradable.includes(id))
+  return [...rotated, ...hidden]
+}
+
 function limitText(value: string, maxLength: number): string {
   const chars = Array.from(value)
   if (chars.length <= maxLength) return value

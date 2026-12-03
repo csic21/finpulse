@@ -13,7 +13,7 @@ import type {
 } from '../shared/types.ts'
 import { fetchKlineBars } from './providers/klines.ts'
 import { fetchAllQuotes } from './providers/quotes.ts'
-import { buildStatusBars, type StatusBarPayload } from './statusBar.ts'
+import { buildStatusBars, rotatePinnedIds, type StatusBarPayload } from './statusBar.ts'
 
 /** 轻量 Orca Worker API 兼容接口声明 */
 interface OrcaWorkerApi {
@@ -82,14 +82,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         Array.isArray(savedWatchlist.value.items) &&
         savedWatchlist.value.items.length > 0
       ) {
-        const saved = savedWatchlist.value
-        watchlistState = {
-          ...saved,
-          pinnedIds:
-            saved.pinnedIds.length >= 2
-              ? saved.pinnedIds
-              : [...new Set([...saved.pinnedIds, ...DEFAULT_WATCHLIST_STATE.pinnedIds])].slice(0, 3),
-        }
+        watchlistState = savedWatchlist.value
       }
       if (
         savedWatchlist?.value &&
@@ -319,7 +312,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (watchlistState.pinnedIds.includes(id)) {
       watchlistState.pinnedIds = watchlistState.pinnedIds.filter((pid) => pid !== id)
     } else {
-      watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds]
+      watchlistState.pinnedIds = [id, ...watchlistState.pinnedIds].slice(0, 3)
       rotateCursor = 0
     }
     await saveWatchlist()
@@ -349,24 +342,23 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   })
 
   orca.commands?.register('finpulse.next-ticker', async () => {
+    if (settings.statusBarMode === 'rotate') {
+      rotateCursor += 1
+      await updateStatusBars()
+      return { ok: true, cursor: rotateCursor }
+    }
+
     const candidates = watchlistState.items.filter(
       (item) => item.market !== 'INDEX' && item.market !== 'COMMODITY'
     )
-    if (candidates.length === 0) return { ok: true, cursor: rotateCursor }
-    const pinned = watchlistState.pinnedIds
-      .map((id) => candidates.find((item) => item.id === id))
-      .filter((item): item is (typeof candidates)[number] => Boolean(item))
-    const selected = pinned.length > 0 ? pinned : candidates.slice(0, 3)
-    const nextPinned = Array.from({ length: 3 }, (_, index) => {
-      const current = selected[index % selected.length]
-      const currentIndex = candidates.findIndex((item) => item.id === current?.id)
-      return candidates[(currentIndex + 1 + candidates.length) % candidates.length].id
-    })
+    const nextPinned = rotatePinnedIds(watchlistState.pinnedIds, candidates)
+    if (nextPinned === watchlistState.pinnedIds || nextPinned.join('\0') === watchlistState.pinnedIds.join('\0')) {
+      return { ok: true, pinned: watchlistState.pinnedIds.length }
+    }
     watchlistState.pinnedIds = nextPinned
-    rotateCursor += 1
     await saveWatchlist()
     await updateStatusBars()
-    return { ok: true, cursor: rotateCursor }
+    return { ok: true, pinned: watchlistState.pinnedIds.length }
   })
 
   orca.commands?.register('finpulse.toggle-stealth', async () => {
