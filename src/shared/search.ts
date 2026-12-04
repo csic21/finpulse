@@ -1,4 +1,9 @@
-import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from './catalog.ts'
+import {
+  DEFAULT_WATCHLIST,
+  GLOBAL_INSTRUMENTS,
+  normalizeUsSymbol,
+  parseUserSymbol,
+} from './catalog.ts'
 import type { Instrument, InstrumentSuggestion, MarketType } from './types.ts'
 
 const SEARCH_URL = 'https://smartbox.gtimg.cn/s3/'
@@ -220,7 +225,7 @@ export function suggestionToInstrument(suggestion: InstrumentSuggestion): Instru
       if (parsed) return parsed
     }
     if (prefix === 'US') {
-      const code = canonicalPrefix[2].toUpperCase()
+      const code = normalizeUsSymbol(canonicalPrefix[2])
       return {
         id: `US:${code}`,
         code,
@@ -269,12 +274,13 @@ export function suggestionToInstrument(suggestion: InstrumentSuggestion): Instru
   const parsed = parseUserSymbol(suggestion.symbol, suggestion.name)
   if (parsed) return parsed
   if (suggestion.market === 'US') {
+    const code = normalizeUsSymbol(suggestion.symbol)
     return {
-      id: `US:${suggestion.symbol.toUpperCase()}`,
-      code: suggestion.symbol.toUpperCase(),
+      id: `US:${code}`,
+      code,
       name: suggestion.name,
       market: 'US',
-      yahooSymbol: suggestion.symbol.toUpperCase(),
+      yahooSymbol: code,
       currency: 'USD',
     }
   }

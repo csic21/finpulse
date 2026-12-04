@@ -932,13 +932,15 @@ body {
 .tv-canvas-stage {
   position: relative;
   flex: 1;
-  min-height: 260px;
+  min-height: 0;
   background: var(--tv-bg);
 }
 
 .tv-kline-canvas {
   width: 100%;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .tv-loading {
@@ -1038,8 +1040,17 @@ body {
   padding: 14px 16px 20px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-auto-flow: dense;
   gap: 14px;
   align-content: start;
+}
+
+.tv-region-box.is-cn {
+  grid-column: span 2;
+}
+
+.tv-region-box.is-cn .tv-table-row {
+  padding: 7px 12px;
 }
 
 .tv-region-box {
@@ -1177,6 +1188,10 @@ body {
     padding: 10px 12px;
   }
 
+  .tv-region-box.is-cn {
+    grid-column: auto;
+  }
+
   body.is-board-surface .tv-sidebar {
     flex: 0 0 240px;
     width: 240px;
@@ -1247,7 +1262,7 @@ body.is-board-surface .tv-bar-btn {
 }
 
 body.is-board-surface .tv-canvas-stage {
-  min-height: 420px;
+  min-height: 0;
 }
 
 body.is-board-surface .tv-tech-strip {
@@ -1257,8 +1272,12 @@ body.is-board-surface .tv-tech-strip {
 
 body.is-board-surface .tv-global-body {
   padding: 18px 20px 24px;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+body.is-board-surface .tv-region-box.is-cn {
+  grid-column: span 1;
 }
 
 body.is-board-surface .tv-global-view,

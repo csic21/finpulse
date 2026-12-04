@@ -1618,7 +1618,7 @@
 		if (isFunction(window.requestAnimationFrame)) return window.requestAnimationFrame(fn);
 		return window.setTimeout(fn, 20);
 	}
-	function cancelAnimationFrame(id) {
+	function cancelAnimationFrame$1(id) {
 		if (isFunction(window.cancelAnimationFrame)) window.cancelAnimationFrame(id);
 		else window.clearTimeout(id);
 	}
@@ -11900,7 +11900,7 @@
 							return true;
 						}
 						if (this._flingScrollRequestId !== null) {
-							cancelAnimationFrame(this._flingScrollRequestId);
+							cancelAnimationFrame$1(this._flingScrollRequestId);
 							this._flingScrollRequestId = null;
 						}
 						this._flingStartTime = (/* @__PURE__ */ new Date()).getTime();
@@ -11999,7 +11999,7 @@
 										v_1 = v_1 * .975;
 										if (Math.abs(v_1) < 1) {
 											if (_this._flingScrollRequestId !== null) {
-												cancelAnimationFrame(_this._flingScrollRequestId);
+												cancelAnimationFrame$1(_this._flingScrollRequestId);
 												_this._flingScrollRequestId = null;
 											}
 										} else flingScroll_1();
@@ -13081,8 +13081,23 @@
 		return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
 	}
 	// src/shared/catalog.ts
+	/** 腾讯美股代码带交易所后缀（如 BRK.A.N / NVDA.OQ），Yahoo 使用 BRK-A / NVDA。 */
+	function normalizeUsSymbol(raw) {
+		return raw.trim().replace(/^US:/i, "").toUpperCase().replace(/\.(N|OQ|AM|PS|P)$/i, "").replace(/^([A-Z][A-Z0-9]*)\.([A-Z])$/, "$1-$2");
+	}
 	/** 预置全球大盘指数与黄金原油等大宗商品 */
 	const GLOBAL_INSTRUMENTS = [
+		{
+			id: "CN:sh000300",
+			code: "000300",
+			name: "沪深300",
+			market: "INDEX",
+			tencentSymbol: "sh000300",
+			eastmoneySecId: "1.000300",
+			yahooSymbol: "000300.SS",
+			currency: "CNY",
+			region: "APAC"
+		},
 		{
 			id: "CN:sh000001",
 			code: "000001",
@@ -13102,6 +13117,61 @@
 			tencentSymbol: "sz399006",
 			eastmoneySecId: "0.399006",
 			yahooSymbol: "399006.SZ",
+			currency: "CNY",
+			region: "APAC"
+		},
+		{
+			id: "CN:sh000688",
+			code: "000688",
+			name: "科创50",
+			market: "INDEX",
+			tencentSymbol: "sh000688",
+			eastmoneySecId: "1.000688",
+			yahooSymbol: "000688.SS",
+			currency: "CNY",
+			region: "APAC"
+		},
+		{
+			id: "CN:sh000016",
+			code: "000016",
+			name: "上证50",
+			market: "INDEX",
+			tencentSymbol: "sh000016",
+			eastmoneySecId: "1.000016",
+			yahooSymbol: "000016.SS",
+			currency: "CNY",
+			region: "APAC"
+		},
+		{
+			id: "CN:sz399001",
+			code: "399001",
+			name: "深证成指",
+			market: "INDEX",
+			tencentSymbol: "sz399001",
+			eastmoneySecId: "0.399001",
+			yahooSymbol: "399001.SZ",
+			currency: "CNY",
+			region: "APAC"
+		},
+		{
+			id: "CN:sh000905",
+			code: "000905",
+			name: "中证500",
+			market: "INDEX",
+			tencentSymbol: "sh000905",
+			eastmoneySecId: "1.000905",
+			yahooSymbol: "000905.SS",
+			currency: "CNY",
+			region: "APAC"
+		},
+		{
+			id: "CN:bj899050",
+			code: "899050",
+			name: "北证50",
+			market: "INDEX",
+			tencentSymbol: "bj899050",
+			eastmoneySecId: "0.899050",
+			yahooSymbol: "899050.BJ",
 			currency: "CNY",
 			region: "APAC"
 		},
@@ -13361,14 +13431,17 @@
 			yahooSymbol: upper,
 			currency: "USD"
 		};
-		if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) return {
-			id: `US:${upper}`,
-			code: upper,
-			name: customName?.trim() || upper,
-			market: "US",
-			yahooSymbol: upper,
-			currency: "USD"
-		};
+		if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) {
+			const code = normalizeUsSymbol(upper);
+			return {
+				id: `US:${code}`,
+				code,
+				name: customName?.trim() || upper,
+				market: "US",
+				yahooSymbol: code,
+				currency: "USD"
+			};
+		}
 		return null;
 	}
 	// src/shared/indicators.ts
@@ -13669,7 +13742,7 @@
 				if (parsed) return parsed;
 			}
 			if (prefix === "US") {
-				const code = canonicalPrefix[2].toUpperCase();
+				const code = normalizeUsSymbol(canonicalPrefix[2]);
 				return {
 					id: `US:${code}`,
 					code,
@@ -13712,14 +13785,17 @@
 		}
 		const parsed = parseUserSymbol(suggestion.symbol, suggestion.name);
 		if (parsed) return parsed;
-		if (suggestion.market === "US") return {
-			id: `US:${suggestion.symbol.toUpperCase()}`,
-			code: suggestion.symbol.toUpperCase(),
-			name: suggestion.name,
-			market: "US",
-			yahooSymbol: suggestion.symbol.toUpperCase(),
-			currency: "USD"
-		};
+		if (suggestion.market === "US") {
+			const code = normalizeUsSymbol(suggestion.symbol);
+			return {
+				id: `US:${code}`,
+				code,
+				name: suggestion.name,
+				market: "US",
+				yahooSymbol: code,
+				currency: "USD"
+			};
+		}
 		return {
 			id: `${suggestion.market}:${suggestion.symbol}`,
 			code: suggestion.symbol,
@@ -14035,6 +14111,16 @@
 		"EUROPE",
 		"MACRO"
 	];
+	const CN_INDEX_IDS = /* @__PURE__ */ new Set([
+		"CN:sh000300",
+		"CN:sh000001",
+		"CN:sz399006",
+		"CN:sh000688",
+		"CN:sh000016",
+		"CN:sz399001",
+		"CN:sh000905",
+		"CN:bj899050"
+	]);
 	const TAPE_IDS = [
 		"CN:sh000001",
 		"IDX:^HSI",
@@ -14063,6 +14149,45 @@
 	let suggestions = [];
 	let chart = null;
 	const subPaneIds = /* @__PURE__ */ new Map();
+	let chartResizeObserver = null;
+	let chartResizeFrame = 0;
+	let chartLayoutFrame = 0;
+	let latestBarCount = 0;
+	let followLatestBar = true;
+	function scheduleChartLayout() {
+		if (chartLayoutFrame) cancelAnimationFrame(chartLayoutFrame);
+		chartLayoutFrame = requestAnimationFrame(() => {
+			chartLayoutFrame = requestAnimationFrame(() => {
+				chartLayoutFrame = 0;
+				syncChartViewport();
+			});
+		});
+	}
+	function syncChartViewport() {
+		if (!chart) return;
+		const el = document.getElementById("kline-canvas");
+		if (!el || el.clientWidth < 1 || el.clientHeight < 1) return;
+		chart.resize();
+		if (followLatestBar && latestBarCount > 0) requestAnimationFrame(() => chart?.scrollToDataIndex(latestBarCount - 1));
+	}
+	function prepareChartViewport() {
+		if (!chart) return;
+		chart.setOffsetRightDistance(44);
+		chart.setMaxOffsetRightDistance(600);
+		chart.setMaxOffsetLeftDistance(160);
+		const plotWidth = Math.max(120, (document.getElementById("kline-canvas")?.clientWidth ?? 0) - 48);
+		followLatestBar = true;
+		chart.setBarSpace(Math.max(3, Math.min(8, plotWidth / 90)));
+		const subPaneHeight = window.innerWidth < 520 ? 56 : 64;
+		for (const [name, paneId] of subPaneIds) {
+			if (name === "KDJ" && window.innerWidth < 520) continue;
+			chart.setPaneOptions({
+				id: paneId,
+				height: subPaneHeight
+			});
+		}
+		scheduleChartLayout();
+	}
 	function fmtPrice(v) {
 		if (typeof v !== "number" || !Number.isFinite(v)) return "--";
 		if (v >= 1e3) return v.toLocaleString("en-US", {
@@ -14313,10 +14438,8 @@
 		if (!snapshot) return;
 		const stealth = isStealth();
 		const container = document.getElementById("global-groups");
-		container.innerHTML = REGION_ORDER.map((region) => {
-			const items = snapshot.globalInstruments.filter((i) => i.region === region);
+		const renderRegion = (title, tag, items, extraClass = "") => {
 			if (items.length === 0) return "";
-			const meta = REGION_META[region];
 			const rows = items.map((inst) => {
 				const q = snapshot.quotes[inst.id];
 				const dir = directionClass(q?.changePercent);
@@ -14335,14 +14458,19 @@
         `;
 			}).join("");
 			return `
-      <div class="tv-region-box">
+      <div class="tv-region-box ${extraClass}">
         <div class="tv-region-head">
-          <span>${stealth ? meta.tag : meta.title}</span>
-          <span class="tv-region-tag">${meta.tag}</span>
+          <span>${stealth ? tag : title}</span>
+          <span class="tv-region-tag">${tag}</span>
         </div>
         <div>${rows}</div>
       </div>
     `;
+		};
+		container.innerHTML = renderRegion("A股主要指数", "A-Shares", snapshot.globalInstruments.filter((i) => CN_INDEX_IDS.has(i.id)), "is-cn") + REGION_ORDER.map((region) => {
+			const meta = REGION_META[region];
+			const items = snapshot.globalInstruments.filter((i) => i.region === region && !CN_INDEX_IDS.has(i.id));
+			return renderRegion(meta.title, meta.tag, items, region === "COMMODITY" ? "is-cn" : "");
 		}).join("");
 	}
 	function renderFooter() {
@@ -14522,14 +14650,48 @@
 	function ensureChart() {
 		const el = document.getElementById("kline-canvas");
 		if (!chart) {
-			chart = init(el, { locale: "zh-CN" });
+			chart = init(el, {
+				locale: "zh-CN",
+				layout: [{ type: "candle" }]
+			});
 			if (!chart) console.error("[finpulse] chart init returned null", {
 				width: el.clientWidth,
 				height: el.clientHeight
 			});
 			applyChartStyles();
-		} else chart.resize();
-		if (chartDataReady) requestAnimationFrame(() => chart?.resize());
+			bindChartFollowReset(el);
+			observeChartSize(el);
+			prepareChartViewport();
+		} else scheduleChartLayout();
+		if (chartDataReady) scheduleChartLayout();
+	}
+	function observeChartSize(el) {
+		if (typeof ResizeObserver === "undefined") return;
+		chartResizeObserver?.disconnect();
+		let width = 0;
+		let height = 0;
+		chartResizeObserver = new ResizeObserver(() => {
+			const nextWidth = el.clientWidth;
+			const nextHeight = el.clientHeight;
+			if (nextWidth < 1 || nextHeight < 1) return;
+			if (Math.abs(nextWidth - width) < 1 && Math.abs(nextHeight - height) < 1) return;
+			width = nextWidth;
+			height = nextHeight;
+			if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame);
+			chartResizeFrame = requestAnimationFrame(() => {
+				chartResizeFrame = 0;
+				syncChartViewport();
+			});
+		});
+		chartResizeObserver.observe(el);
+	}
+	function bindChartFollowReset(el) {
+		el.addEventListener("wheel", () => {
+			followLatestBar = false;
+		}, { capture: true });
+		el.addEventListener("mousedown", () => {
+			followLatestBar = false;
+		}, { capture: true });
 	}
 	function syncIndicators() {
 		if (!chart) return;
@@ -14550,7 +14712,11 @@
 		]) {
 			const existingPane = subPaneIds.get(name);
 			if (activeIndicators.has(name) && !existingPane) {
-				const paneId = chart.createIndicator(name, false, { height: 84 });
+				const paneId = chart.createIndicator(name, false, {
+					height: window.innerWidth < 520 ? 56 : 64,
+					minHeight: 48,
+					dragEnabled: true
+				});
 				if (paneId) subPaneIds.set(name, paneId);
 			} else if (!activeIndicators.has(name) && existingPane) {
 				chart.removeIndicator(existingPane, name);
@@ -14616,10 +14782,11 @@
 				close: b.close,
 				volume: b.volume
 			})));
+			latestBarCount = payload.bars.length;
 			if (chart) {
 				if (!chartDataReady) syncIndicators();
 				chartDataReady = true;
-				chart.resize();
+				prepareChartViewport();
 			}
 			renderIndicatorSummary(payload.summary);
 			overlay.classList.add("hidden");
@@ -14637,7 +14804,7 @@
 		if (view === "chart") requestAnimationFrame(() => {
 			if (isBoardVisible()) try {
 				ensureChart();
-				chart?.resize();
+				scheduleChartLayout();
 			} catch (err) {
 				console.error("[finpulse] chart resize failed", err instanceof Error ? err.stack || err.message : err);
 			}
@@ -14802,10 +14969,11 @@
 		});
 		window.addEventListener("resize", () => {
 			applySurfaceMode();
-			requestAnimationFrame(() => chart?.resize());
+			scheduleChartLayout();
 			if (window.innerWidth >= 760 && !isEditorSurface() && surfaceTab === "watchlist") ensureChart();
 		});
 		window.addEventListener("beforeunload", () => {
+			chartResizeObserver?.disconnect();
 			const el = document.getElementById("kline-canvas");
 			if (el) dispose(el);
 		});
@@ -14827,9 +14995,10 @@
 			applyChartStyles();
 		});
 		onDocumentVisibility(() => {
-			if (document.visibilityState === "visible" && mainView === "chart") requestAnimationFrame(() => chart?.resize());
+			if (document.visibilityState === "visible" && mainView === "chart") scheduleChartLayout();
 		});
 		onWorkerQuotes((fresh) => {
+			if (snapshot && fresh.lastUpdatedAt < snapshot.lastUpdatedAt) return;
 			snapshot = fresh;
 			loading = false;
 			if (boardDocument?.value.selectedId && boardDocument.value.selectedId !== fresh.watchlist.selectedId) {

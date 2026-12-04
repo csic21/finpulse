@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { DEFAULT_WATCHLIST, parseUserSymbol } from '../src/shared/catalog.ts'
+import {
+  DEFAULT_WATCHLIST,
+  canonicalInstrumentId,
+  normalizeUsSymbol,
+  parseUserSymbol,
+} from '../src/shared/catalog.ts'
 import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
 import { normalizeSettings } from '../src/shared/settings.ts'
 import {
@@ -48,6 +53,35 @@ test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指�
 
   const spx = parseUserSymbol('^GSPC')
   assert.equal(spx?.id, 'IDX:^GSPC')
+})
+
+test('美股代码统一去掉腾讯交易所后缀并转换类别股', () => {
+  assert.equal(normalizeUsSymbol('BRK.A.N'), 'BRK-A')
+  assert.equal(normalizeUsSymbol('BRK.B.N'), 'BRK-B')
+  assert.equal(normalizeUsSymbol('NVDA.OQ'), 'NVDA')
+  assert.equal(normalizeUsSymbol('brk.a'), 'BRK-A')
+  assert.equal(canonicalInstrumentId('US:BRK.A.N'), 'US:BRK-A')
+  assert.equal(canonicalInstrumentId('CN:sh600519'), 'CN:sh600519')
+
+  const brk = parseUserSymbol('BRK.A.N')
+  assert.equal(brk?.id, 'US:BRK-A')
+  assert.equal(brk?.code, 'BRK-A')
+  assert.equal(brk?.yahooSymbol, 'BRK-A')
+  assert.equal(parseUserSymbol('NVDA.OQ')?.id, 'US:NVDA')
+})
+
+test('全球看板的 A 股指数独立成组且包含主要宽基', async () => {
+  const { GLOBAL_INSTRUMENTS } = await import('../src/shared/catalog.ts')
+  const cnIndexNames = GLOBAL_INSTRUMENTS.filter((item) => item.id.startsWith('CN:')).map(
+    (item) => item.name
+  )
+  assert.ok(cnIndexNames.includes('沪深300'))
+  assert.ok(cnIndexNames.includes('科创50'))
+  assert.ok(cnIndexNames.includes('上证50'))
+
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  assert.match(page, /A股主要指数/)
+  assert.match(page, /CN_INDEX_IDS/)
 })
 
 test('MA / MACD / KDJ 技术指标与趋势摘要计算正确', () => {
@@ -238,6 +272,14 @@ test('搜索解析支持拼音联想与交易所前缀代码', async () => {
   assert.equal(instrument.id, 'CN:sz002594')
   assert.equal(instrument.name, '比亚迪')
 
+  const usShares = parseTencentSearch(
+    'v_hint="us~brk.a.n~\\u4f2f\\u514b\\u5e0c\\u5c14~bkxe~GP^us~nvda.oq~\\u82f1\\u4f1f\\u8fbe~ywda~GP"'
+  )
+  const brkInstrument = suggestionToInstrument(usShares[0])
+  assert.equal(brkInstrument.id, 'US:BRK-A')
+  assert.equal(brkInstrument.yahooSymbol, 'BRK-A')
+  assert.equal(suggestionToInstrument(usShares[1]).id, 'US:NVDA')
+
   const local = localSearchInstruments('by')
   assert.equal(local[0]?.name, '比亚迪')
   assert.equal(localSearchInstruments('比亚')[0]?.name, '比亚迪')
@@ -361,6 +403,19 @@ test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
     'view-global',
   ]
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`))
+})
+
+test('加入自选立即返回快照，行情在后台单独刷新', () => {
+  const worker = readFileSync(new URL('../src/worker/main.ts', import.meta.url), 'utf8')
+  const addSuggestion = worker.slice(
+    worker.indexOf("registerHandler('finpulse.addSuggestion'"),
+    worker.indexOf("registerHandler('finpulse.removeSymbol'")
+  )
+  assert.match(addSuggestion, /void refreshAddedInstrument\(parsed\)/)
+  assert.doesNotMatch(addSuggestion, /await refreshQuotes\(\)/)
+  assert.match(worker, /fetchAllQuotes\(\[instrument\]\)/)
+  assert.match(worker, /let refreshInFlight/)
+  assert.match(worker, /quote.updatedAt >= next\[id\].updatedAt/)
 })
 
 test('重复钉选会去重，避免旧版点击累积重复项', async () => {

@@ -42,6 +42,17 @@ const REGION_META: Record<GlobalRegion, { title: string; tag: string }> = {
 
 const REGION_ORDER: GlobalRegion[] = ['COMMODITY', 'APAC', 'AMERICAS', 'EUROPE', 'MACRO']
 
+const CN_INDEX_IDS = new Set([
+  'CN:sh000300',
+  'CN:sh000001',
+  'CN:sz399006',
+  'CN:sh000688',
+  'CN:sh000016',
+  'CN:sz399001',
+  'CN:sh000905',
+  'CN:bj899050',
+])
+
 const TAPE_IDS = [
   'CN:sh000001',
   'IDX:^HSI',
@@ -70,6 +81,47 @@ let suggestions: InstrumentSuggestion[] = []
 
 let chart: Chart | null = null
 const subPaneIds = new Map<string, string>()
+let chartResizeObserver: ResizeObserver | null = null
+let chartResizeFrame = 0
+let chartLayoutFrame = 0
+let latestBarCount = 0
+let followLatestBar = true
+
+function scheduleChartLayout(): void {
+  if (chartLayoutFrame) cancelAnimationFrame(chartLayoutFrame)
+  chartLayoutFrame = requestAnimationFrame(() => {
+    chartLayoutFrame = requestAnimationFrame(() => {
+      chartLayoutFrame = 0
+      syncChartViewport()
+    })
+  })
+}
+
+function syncChartViewport(): void {
+  if (!chart) return
+  const el = document.getElementById('kline-canvas')
+  if (!el || el.clientWidth < 1 || el.clientHeight < 1) return
+  chart.resize()
+  if (followLatestBar && latestBarCount > 0) {
+    requestAnimationFrame(() => chart?.scrollToDataIndex(latestBarCount - 1))
+  }
+}
+
+function prepareChartViewport(): void {
+  if (!chart) return
+  chart.setOffsetRightDistance(44)
+  chart.setMaxOffsetRightDistance(600)
+  chart.setMaxOffsetLeftDistance(160)
+  const plotWidth = Math.max(120, (document.getElementById('kline-canvas')?.clientWidth ?? 0) - 48)
+  followLatestBar = true
+  chart.setBarSpace(Math.max(3, Math.min(8, plotWidth / 90)))
+  const subPaneHeight = window.innerWidth < 520 ? 56 : 64
+  for (const [name, paneId] of subPaneIds) {
+    if (name === 'KDJ' && window.innerWidth < 520) continue
+    chart.setPaneOptions({ id: paneId, height: subPaneHeight })
+  }
+  scheduleChartLayout()
+}
 
 function fmtPrice(v: number | undefined): string {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '--'
@@ -376,10 +428,13 @@ function renderGlobal(): void {
   const stealth = isStealth()
   const container = document.getElementById('global-groups')!
 
-  container.innerHTML = REGION_ORDER.map((region) => {
-    const items = snapshot!.globalInstruments.filter((i) => i.region === region)
+  const renderRegion = (
+    title: string,
+    tag: string,
+    items: Instrument[],
+    extraClass = ''
+  ): string => {
     if (items.length === 0) return ''
-    const meta = REGION_META[region]
 
     const rows = items
       .map((inst) => {
@@ -406,15 +461,31 @@ function renderGlobal(): void {
       .join('')
 
     return `
-      <div class="tv-region-box">
+      <div class="tv-region-box ${extraClass}">
         <div class="tv-region-head">
-          <span>${stealth ? meta.tag : meta.title}</span>
-          <span class="tv-region-tag">${meta.tag}</span>
+          <span>${stealth ? tag : title}</span>
+          <span class="tv-region-tag">${tag}</span>
         </div>
         <div>${rows}</div>
       </div>
     `
-  }).join('')
+  }
+
+  const cnIndices = snapshot.globalInstruments.filter((i) => CN_INDEX_IDS.has(i.id))
+  container.innerHTML =
+    renderRegion('A股主要指数', 'A-Shares', cnIndices, 'is-cn') +
+    REGION_ORDER.map((region) => {
+      const meta = REGION_META[region]
+      const items = snapshot!.globalInstruments.filter(
+        (i) => i.region === region && !CN_INDEX_IDS.has(i.id)
+      )
+      return renderRegion(
+        meta.title,
+        meta.tag,
+        items,
+        region === 'COMMODITY' ? 'is-cn' : ''
+      )
+    }).join('')
 }
 
 function renderFooter(): void {
@@ -561,13 +632,59 @@ function applyChartStyles(): void {
 function ensureChart(): void {
   const el = document.getElementById('kline-canvas')!
   if (!chart) {
-    chart = init(el, { locale: 'zh-CN' })
+    chart = init(el, {
+      locale: 'zh-CN',
+      layout: [
+        { type: 'candle' as never },
+      ],
+    })
     if (!chart) console.error('[finpulse] chart init returned null', { width: el.clientWidth, height: el.clientHeight })
     applyChartStyles()
+    bindChartFollowReset(el)
+    observeChartSize(el)
+    prepareChartViewport()
   } else {
-    chart.resize()
+    scheduleChartLayout()
   }
-  if (chartDataReady) requestAnimationFrame(() => chart?.resize())
+  if (chartDataReady) scheduleChartLayout()
+}
+
+function observeChartSize(el: HTMLElement): void {
+  if (typeof ResizeObserver === 'undefined') return
+  chartResizeObserver?.disconnect()
+  let width = 0
+  let height = 0
+  chartResizeObserver = new ResizeObserver(() => {
+    const nextWidth = el.clientWidth
+    const nextHeight = el.clientHeight
+    if (nextWidth < 1 || nextHeight < 1) return
+    if (Math.abs(nextWidth - width) < 1 && Math.abs(nextHeight - height) < 1) return
+    width = nextWidth
+    height = nextHeight
+    if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame)
+    chartResizeFrame = requestAnimationFrame(() => {
+      chartResizeFrame = 0
+      syncChartViewport()
+    })
+  })
+  chartResizeObserver.observe(el)
+}
+
+function bindChartFollowReset(el: HTMLElement): void {
+  el.addEventListener(
+    'wheel',
+    () => {
+      followLatestBar = false
+    },
+    { capture: true }
+  )
+  el.addEventListener(
+    'mousedown',
+    () => {
+      followLatestBar = false
+    },
+    { capture: true }
+  )
 }
 
 function syncIndicators(): void {
@@ -585,7 +702,11 @@ function syncIndicators(): void {
   for (const name of ['VOL', 'MACD', 'KDJ']) {
     const existingPane = subPaneIds.get(name)
     if (activeIndicators.has(name) && !existingPane) {
-      const paneId = chart.createIndicator(name, false, { height: 84 })
+      const paneId = chart.createIndicator(name, false, {
+        height: window.innerWidth < 520 ? 56 : 64,
+        minHeight: 48,
+        dragEnabled: true,
+      })
       if (paneId) subPaneIds.set(name, paneId)
     } else if (!activeIndicators.has(name) && existingPane) {
       chart.removeIndicator(existingPane, name)
@@ -667,10 +788,11 @@ async function loadChartData(force = false): Promise<void> {
         volume: b.volume,
       }))
     )
+    latestBarCount = payload.bars.length
     if (chart) {
       if (!chartDataReady) syncIndicators()
       chartDataReady = true
-      chart.resize()
+      prepareChartViewport()
     }
     renderIndicatorSummary(payload.summary)
     overlay.classList.add('hidden')
@@ -693,7 +815,7 @@ function setMainView(view: 'chart' | 'global'): void {
       if (isBoardVisible()) {
         try {
           ensureChart()
-          chart?.resize()
+          scheduleChartLayout()
         } catch (err) {
           console.error('[finpulse] chart resize failed', err instanceof Error ? err.stack || err.message : err)
         }
@@ -896,13 +1018,14 @@ function bindEvents(): void {
 
   window.addEventListener('resize', () => {
     applySurfaceMode()
-    requestAnimationFrame(() => chart?.resize())
+    scheduleChartLayout()
     if (window.innerWidth >= 760 && !isEditorSurface() && surfaceTab === 'watchlist') {
       ensureChart()
     }
   })
 
   window.addEventListener('beforeunload', () => {
+    chartResizeObserver?.disconnect()
     const el = document.getElementById('kline-canvas')
     if (el) dispose(el)
   })
@@ -927,10 +1050,11 @@ async function bootstrap(): Promise<void> {
   })
   onDocumentVisibility(() => {
     if (document.visibilityState === 'visible' && mainView === 'chart') {
-      requestAnimationFrame(() => chart?.resize())
+      scheduleChartLayout()
     }
   })
   onWorkerQuotes((fresh) => {
+    if (snapshot && fresh.lastUpdatedAt < snapshot.lastUpdatedAt) return
     snapshot = fresh
     loading = false
     if (boardDocument?.value.selectedId && boardDocument.value.selectedId !== fresh.watchlist.selectedId) {

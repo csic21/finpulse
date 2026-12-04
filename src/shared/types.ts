@@ -118,5 +118,5 @@ export interface KlinePayload {
   interval: KlineInterval
   bars: KlineBar[]
   summary: IndicatorSummary
-  source: 'eastmoney' | 'yahoo'
+  source: 'eastmoney' | 'yahoo' | 'tencent'
 }

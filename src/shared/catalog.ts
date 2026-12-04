@@ -1,8 +1,32 @@
 import type { Instrument } from './types.ts'
 
+/** 腾讯美股代码带交易所后缀（如 BRK.A.N / NVDA.OQ），Yahoo 使用 BRK-A / NVDA。 */
+export function normalizeUsSymbol(raw: string): string {
+  const upper = raw.trim().replace(/^US:/i, '').toUpperCase()
+  const withoutVenue = upper.replace(/\.(N|OQ|AM|PS|P)$/i, '')
+  return withoutVenue.replace(/^([A-Z][A-Z0-9]*)\.([A-Z])$/, '$1-$2')
+}
+
+/** 仅将旧的腾讯美股 id 规范化为当前 id，避免迁移时误改其他市场。 */
+export function canonicalInstrumentId(id: string): string {
+  if (!/^US:/i.test(id)) return id
+  return `US:${normalizeUsSymbol(id)}`
+}
+
 /** 预置全球大盘指数与黄金原油等大宗商品 */
 export const GLOBAL_INSTRUMENTS: Instrument[] = [
   // 亚太指数
+  {
+    id: 'CN:sh000300',
+    code: '000300',
+    name: '沪深300',
+    market: 'INDEX',
+    tencentSymbol: 'sh000300',
+    eastmoneySecId: '1.000300',
+    yahooSymbol: '000300.SS',
+    currency: 'CNY',
+    region: 'APAC',
+  },
   {
     id: 'CN:sh000001',
     code: '000001',
@@ -22,6 +46,61 @@ export const GLOBAL_INSTRUMENTS: Instrument[] = [
     tencentSymbol: 'sz399006',
     eastmoneySecId: '0.399006',
     yahooSymbol: '399006.SZ',
+    currency: 'CNY',
+    region: 'APAC',
+  },
+  {
+    id: 'CN:sh000688',
+    code: '000688',
+    name: '科创50',
+    market: 'INDEX',
+    tencentSymbol: 'sh000688',
+    eastmoneySecId: '1.000688',
+    yahooSymbol: '000688.SS',
+    currency: 'CNY',
+    region: 'APAC',
+  },
+  {
+    id: 'CN:sh000016',
+    code: '000016',
+    name: '上证50',
+    market: 'INDEX',
+    tencentSymbol: 'sh000016',
+    eastmoneySecId: '1.000016',
+    yahooSymbol: '000016.SS',
+    currency: 'CNY',
+    region: 'APAC',
+  },
+  {
+    id: 'CN:sz399001',
+    code: '399001',
+    name: '深证成指',
+    market: 'INDEX',
+    tencentSymbol: 'sz399001',
+    eastmoneySecId: '0.399001',
+    yahooSymbol: '399001.SZ',
+    currency: 'CNY',
+    region: 'APAC',
+  },
+  {
+    id: 'CN:sh000905',
+    code: '000905',
+    name: '中证500',
+    market: 'INDEX',
+    tencentSymbol: 'sh000905',
+    eastmoneySecId: '1.000905',
+    yahooSymbol: '000905.SS',
+    currency: 'CNY',
+    region: 'APAC',
+  },
+  {
+    id: 'CN:bj899050',
+    code: '899050',
+    name: '北证50',
+    market: 'INDEX',
+    tencentSymbol: 'bj899050',
+    eastmoneySecId: '0.899050',
+    yahooSymbol: '899050.BJ',
     currency: 'CNY',
     region: 'APAC',
   },
@@ -317,12 +396,13 @@ export function parseUserSymbol(rawInput: string, customName?: string): Instrume
 
   // 7. 美股（字母、数字、点或横杠，如 AAPL / BRK-B）
   if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) {
+    const code = normalizeUsSymbol(upper)
     return {
-      id: `US:${upper}`,
-      code: upper,
+      id: `US:${code}`,
+      code,
       name: customName?.trim() || upper,
       market: 'US',
-      yahooSymbol: upper,
+      yahooSymbol: code,
       currency: 'USD',
     }
   }

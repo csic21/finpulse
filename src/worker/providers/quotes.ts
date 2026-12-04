@@ -59,6 +59,7 @@ function inferMarketState(instrument: Instrument, rawState?: string): Quote['mar
     const afternoon = bjMinutes >= 13 * 60 && bjMinutes <= 16 * 60
     return morning || afternoon ? 'OPEN' : 'CLOSED'
   }
+  if (instrument.market === 'US') return inferUsMarketState()
   return 'OPEN'
 }
 
@@ -145,11 +146,18 @@ async function fetchTencentQuotes(instruments: Instrument[]): Promise<Record<str
  * Yahoo Finance v8 Chart 接口单标的快照（免 Key，覆盖美股、全球指数、黄金原油）
  */
 async function fetchYahooSingleQuote(inst: Instrument): Promise<Quote | null> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-    inst.yahooSymbol
-  )}?range=1d&interval=5m`
-  const res = await fetchWithTimeout(url)
-  if (!res.ok) return null
+  const params = 'range=1d&interval=5m'
+  let res: Response | null = null
+  for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+    const candidate = await fetchWithTimeout(
+      `https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`
+    )
+    if (candidate.ok) {
+      res = candidate
+      break
+    }
+  }
+  if (!res) return null
 
   const json = (await res.json()) as {
     chart?: {
@@ -200,6 +208,102 @@ async function fetchYahooSingleQuote(inst: Instrument): Promise<Quote | null> {
     updatedAt: Date.now(),
     source: 'yahoo',
   }
+}
+
+/** 腾讯美股快照，作为 Yahoo 限流/符号不可用时的备用源。 */
+async function fetchTencentUsQuotes(instruments: Instrument[]): Promise<Record<string, Quote>> {
+  const valid = instruments.filter((i) => i.market === 'US')
+  if (valid.length === 0) return {}
+
+  const symbolToInstrument = new Map<string, Instrument>()
+  const symbols: string[] = []
+  for (const inst of valid) {
+    const symbol = `us${inst.yahooSymbol.replace(/-/g, '.')}`
+    symbols.push(symbol)
+    symbolToInstrument.set(symbol.toLowerCase(), inst)
+  }
+
+  const url = `https://qt.gtimg.cn/q=${symbols.join(',')}`
+  const res = await fetchWithTimeout(url)
+  if (!res.ok) throw new Error(`Tencent US quote HTTP ${res.status}`)
+
+  const buf = await res.arrayBuffer()
+  let text: string
+  try {
+    text = new TextDecoder('gbk').decode(buf)
+  } catch {
+    text = new TextDecoder('utf-8').decode(buf)
+  }
+
+  const out: Record<string, Quote> = {}
+  for (const line of text.split(';').map((l) => l.trim()).filter(Boolean)) {
+    const match = line.match(/^v_([^=]+)="([^"]*)"$/)
+    if (!match) continue
+    const inst = symbolToInstrument.get(match[1].toLowerCase())
+    if (!inst || !match[2]) continue
+
+    const parts = match[2].split('~')
+    if (parts.length < 35) continue
+    const price = toNumber(parts[3])
+    const prevClose = toNumber(parts[4])
+    const open = toNumber(parts[5])
+    const change = toNumber(parts[31], price - prevClose)
+    const changePercent = toNumber(
+      parts[32],
+      prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0
+    )
+    if (price <= 0 && prevClose <= 0) continue
+
+    const effectivePrice = price > 0 ? price : prevClose
+    out[inst.id] = {
+      id: inst.id,
+      code: inst.code,
+      name: inst.name,
+      market: inst.market,
+      price: Number(effectivePrice.toFixed(4)),
+      prevClose: Number(prevClose.toFixed(4)),
+      change: Number(change.toFixed(4)),
+      changePercent: Number(changePercent.toFixed(2)),
+      open: Number((open > 0 ? open : effectivePrice).toFixed(4)),
+      high: Number(toNumber(parts[33], effectivePrice).toFixed(4)),
+      low: Number(toNumber(parts[34], effectivePrice).toFixed(4)),
+      volume: toNumber(parts[6]),
+      currency: parts[35] || inst.currency,
+      marketState: inferUsMarketState(parts[30]),
+      updatedAt: Date.now(),
+      source: 'tencent',
+    }
+  }
+  return out
+}
+
+/** 美股报价时间使用纽约当地时间；没有有效时间时按美东常规交易时段推断。 */
+function inferUsMarketState(rawTime?: string): Quote['marketState'] {
+  const timeMatch = rawTime?.match(/(\d{1,2}):(\d{2})/)
+  if (timeMatch) {
+    const minutes = Number(timeMatch[1]) * 60 + Number(timeMatch[2])
+    if (minutes >= 4 * 60 && minutes < 9 * 60 + 30) return 'PRE'
+    if (minutes >= 9 * 60 + 30 && minutes <= 16 * 60) return 'OPEN'
+    if (minutes > 16 * 60 && minutes <= 20 * 60) return 'POST'
+    return 'CLOSED'
+  }
+  const now = new Date()
+  const nyParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now)
+  const weekday = nyParts.find((part) => part.type === 'weekday')?.value
+  if (weekday === 'Sat' || weekday === 'Sun') return 'CLOSED'
+  const hour = Number(nyParts.find((part) => part.type === 'hour')?.value ?? 0)
+  const minute = Number(nyParts.find((part) => part.type === 'minute')?.value ?? 0)
+  const minutes = hour * 60 + minute
+  if (minutes >= 4 * 60 && minutes < 9 * 60 + 30) return 'PRE'
+  if (minutes >= 9 * 60 + 30 && minutes <= 16 * 60) return 'OPEN'
+  if (minutes > 16 * 60 && minutes <= 20 * 60) return 'POST'
+  return 'CLOSED'
 }
 
 /** 带并发控制的批量抓取 */
@@ -260,6 +364,15 @@ export async function fetchAllQuotes(instruments: Instrument[]): Promise<Record<
     })
     for (const q of yahooResults) {
       if (q) quotes[q.id] = q
+    }
+
+    const missingUs = yahooTargets.filter((inst) => inst.market === 'US' && !quotes[inst.id])
+    if (missingUs.length > 0) {
+      try {
+        Object.assign(quotes, await fetchTencentUsQuotes(missingUs))
+      } catch {
+        // Yahoo 与腾讯都不可用时保持上一轮快照，等待下次轮询。
+      }
     }
   }
 

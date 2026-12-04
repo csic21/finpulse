@@ -1,4 +1,9 @@
-import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
+import {
+  DEFAULT_WATCHLIST,
+  GLOBAL_INSTRUMENTS,
+  canonicalInstrumentId,
+  parseUserSymbol,
+} from '../shared/catalog.ts'
 import { summarizeIndicators } from '../shared/indicators.ts'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../shared/settings.ts'
 import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '../shared/search.ts'
@@ -50,6 +55,17 @@ const DEFAULT_WATCHLIST_STATE: WatchlistState = {
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let rotateCursor = 0
 
+function mergeQuotes(
+  current: Record<string, Quote>,
+  fresh: Record<string, Quote>
+): Record<string, Quote> {
+  const next = { ...current }
+  for (const [id, quote] of Object.entries(fresh)) {
+    if (!next[id] || quote.updatedAt >= next[id].updatedAt) next[id] = quote
+  }
+  return next
+}
+
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const log = (msg: string) => {
     try {
@@ -63,6 +79,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let settings: PluginSettings = { ...DEFAULT_SETTINGS }
   let quotes: Record<string, Quote> = {}
   let lastUpdatedAt = 0
+  let refreshInFlight: Promise<SnapshotPayload> | null = null
 
   async function loadPersistedState(): Promise<void> {
     if (orca.settings) {
@@ -83,10 +100,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         savedWatchlist.value.items.length > 0
       ) {
         const saved = savedWatchlist.value
+        let migrated = false
+        const migratedItems = saved.items.map((item) => {
+          const id = canonicalInstrumentId(item.id)
+          if (id === item.id) return item
+          migrated = true
+          const code = id.slice(3)
+          return { ...item, id, code, yahooSymbol: code }
+        })
         watchlistState = {
           ...saved,
-          pinnedIds: [...new Set(saved.pinnedIds)],
+          items: migratedItems,
+          pinnedIds: [...new Set(saved.pinnedIds.map((id) => canonicalInstrumentId(id)))],
+          selectedId: canonicalInstrumentId(saved.selectedId),
         }
+        if (migrated) await saveWatchlist()
       }
       if (
         savedWatchlist?.value &&
@@ -188,10 +216,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     )
   }
 
-  async function refreshQuotes(): Promise<SnapshotPayload> {
+  async function fetchFullSnapshot(): Promise<SnapshotPayload> {
     const allTargets = [...watchlistState.items, ...GLOBAL_INSTRUMENTS]
     const fresh = await fetchAllQuotes(allTargets)
-    quotes = { ...quotes, ...fresh }
+    quotes = mergeQuotes(quotes, fresh)
     lastUpdatedAt = Date.now()
 
     // 若腾讯返回了真实中文名，同步回自选列表
@@ -217,6 +245,44 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       // 面板未打开时忽略
     }
     return buildSnapshot()
+  }
+
+  async function refreshQuotes(): Promise<SnapshotPayload> {
+    if (refreshInFlight) return await refreshInFlight
+    refreshInFlight = fetchFullSnapshot().finally(() => {
+      refreshInFlight = null
+    })
+    return await refreshInFlight
+  }
+
+  async function refreshAddedInstrument(instrument: Instrument): Promise<void> {
+    try {
+      const fresh = await fetchAllQuotes([instrument])
+      const quote = fresh[instrument.id]
+      if (!quote) return
+      quotes = mergeQuotes(quotes, { [instrument.id]: quote })
+      lastUpdatedAt = Date.now()
+      let renamed = false
+      watchlistState.items = watchlistState.items.map((item) => {
+        if (
+          item.id === instrument.id &&
+          quote.name !== item.name &&
+          (item.name.startsWith('SH') ||
+            item.name.startsWith('SZ') ||
+            item.name.startsWith('BJ') ||
+            item.name.startsWith('HK:'))
+        ) {
+          renamed = true
+          return { ...item, name: quote.name }
+        }
+        return item
+      })
+      if (renamed) await saveWatchlist()
+      orca.panels?.post?.('finpulse.quotesUpdated', buildSnapshot())
+      await updateStatusBars()
+    } catch (err) {
+      log(`quote refresh for ${instrument.id} failed: ${String(err)}`)
+    }
   }
 
   function restartPolling(): void {
@@ -277,7 +343,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
     watchlistState.selectedId = parsed.id
     await saveWatchlist()
-    return await refreshQuotes()
+    const next = buildSnapshot()
+    void refreshAddedInstrument(parsed)
+    return next
   })
 
   registerHandler('finpulse.searchSymbols', async (input) => {
@@ -296,7 +364,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
     watchlistState.selectedId = parsed.id
     await saveWatchlist()
-    return await refreshQuotes()
+    const next = buildSnapshot()
+    void refreshAddedInstrument(parsed)
+    return next
   })
 
   registerHandler('finpulse.removeSymbol', async (input) => {

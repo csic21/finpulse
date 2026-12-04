@@ -1,6 +1,26 @@
 // src/shared/catalog.ts
+/** 腾讯美股代码带交易所后缀（如 BRK.A.N / NVDA.OQ），Yahoo 使用 BRK-A / NVDA。 */
+function normalizeUsSymbol(raw) {
+	return raw.trim().replace(/^US:/i, "").toUpperCase().replace(/\.(N|OQ|AM|PS|P)$/i, "").replace(/^([A-Z][A-Z0-9]*)\.([A-Z])$/, "$1-$2");
+}
+/** 仅将旧的腾讯美股 id 规范化为当前 id，避免迁移时误改其他市场。 */
+function canonicalInstrumentId(id) {
+	if (!/^US:/i.test(id)) return id;
+	return `US:${normalizeUsSymbol(id)}`;
+}
 /** 预置全球大盘指数与黄金原油等大宗商品 */
 const GLOBAL_INSTRUMENTS = [
+	{
+		id: "CN:sh000300",
+		code: "000300",
+		name: "沪深300",
+		market: "INDEX",
+		tencentSymbol: "sh000300",
+		eastmoneySecId: "1.000300",
+		yahooSymbol: "000300.SS",
+		currency: "CNY",
+		region: "APAC"
+	},
 	{
 		id: "CN:sh000001",
 		code: "000001",
@@ -20,6 +40,61 @@ const GLOBAL_INSTRUMENTS = [
 		tencentSymbol: "sz399006",
 		eastmoneySecId: "0.399006",
 		yahooSymbol: "399006.SZ",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:sh000688",
+		code: "000688",
+		name: "科创50",
+		market: "INDEX",
+		tencentSymbol: "sh000688",
+		eastmoneySecId: "1.000688",
+		yahooSymbol: "000688.SS",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:sh000016",
+		code: "000016",
+		name: "上证50",
+		market: "INDEX",
+		tencentSymbol: "sh000016",
+		eastmoneySecId: "1.000016",
+		yahooSymbol: "000016.SS",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:sz399001",
+		code: "399001",
+		name: "深证成指",
+		market: "INDEX",
+		tencentSymbol: "sz399001",
+		eastmoneySecId: "0.399001",
+		yahooSymbol: "399001.SZ",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:sh000905",
+		code: "000905",
+		name: "中证500",
+		market: "INDEX",
+		tencentSymbol: "sh000905",
+		eastmoneySecId: "1.000905",
+		yahooSymbol: "000905.SS",
+		currency: "CNY",
+		region: "APAC"
+	},
+	{
+		id: "CN:bj899050",
+		code: "899050",
+		name: "北证50",
+		market: "INDEX",
+		tencentSymbol: "bj899050",
+		eastmoneySecId: "0.899050",
+		yahooSymbol: "899050.BJ",
 		currency: "CNY",
 		region: "APAC"
 	},
@@ -279,14 +354,17 @@ function parseUserSymbol(rawInput, customName) {
 		yahooSymbol: upper,
 		currency: "USD"
 	};
-	if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) return {
-		id: `US:${upper}`,
-		code: upper,
-		name: customName?.trim() || upper,
-		market: "US",
-		yahooSymbol: upper,
-		currency: "USD"
-	};
+	if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(upper)) {
+		const code = normalizeUsSymbol(upper);
+		return {
+			id: `US:${code}`,
+			code,
+			name: customName?.trim() || upper,
+			market: "US",
+			yahooSymbol: code,
+			currency: "USD"
+		};
+	}
 	return null;
 }
 // src/shared/indicators.ts
@@ -603,7 +681,7 @@ function suggestionToInstrument(suggestion) {
 			if (parsed) return parsed;
 		}
 		if (prefix === "US") {
-			const code = canonicalPrefix[2].toUpperCase();
+			const code = normalizeUsSymbol(canonicalPrefix[2]);
 			return {
 				id: `US:${code}`,
 				code,
@@ -646,14 +724,17 @@ function suggestionToInstrument(suggestion) {
 	}
 	const parsed = parseUserSymbol(suggestion.symbol, suggestion.name);
 	if (parsed) return parsed;
-	if (suggestion.market === "US") return {
-		id: `US:${suggestion.symbol.toUpperCase()}`,
-		code: suggestion.symbol.toUpperCase(),
-		name: suggestion.name,
-		market: "US",
-		yahooSymbol: suggestion.symbol.toUpperCase(),
-		currency: "USD"
-	};
+	if (suggestion.market === "US") {
+		const code = normalizeUsSymbol(suggestion.symbol);
+		return {
+			id: `US:${code}`,
+			code,
+			name: suggestion.name,
+			market: "US",
+			yahooSymbol: code,
+			currency: "USD"
+		};
+	}
 	return {
 		id: `${suggestion.market}:${suggestion.symbol}`,
 		code: suggestion.symbol,
@@ -745,9 +826,17 @@ async function fetchEastmoneyKline(inst, interval) {
 }
 /** Yahoo Finance 历史 K 线（港股 / 美股 / 全球指数 / 黄金原油通用） */
 async function fetchYahooKline(inst, interval) {
-	const range = YAHOO_RANGE[interval];
-	const res = await fetchWithTimeout$1(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?range=${range}&interval=${interval}`);
-	if (!res.ok) throw new Error(`Yahoo kline HTTP ${res.status}`);
+	const params = `range=${YAHOO_RANGE[interval]}&interval=${interval}`;
+	let res = null;
+	for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+		const candidate = await fetchWithTimeout$1(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
+		if (candidate.ok) {
+			res = candidate;
+			break;
+		}
+		if (candidate.status === 401 || candidate.status === 403) break;
+	}
+	if (!res) throw new Error("Yahoo kline unavailable");
 	const result = (await res.json())?.chart?.result?.[0];
 	const timestamps = result?.timestamp;
 	const quote = result?.indicators?.quote?.[0];
@@ -771,6 +860,37 @@ async function fetchYahooKline(inst, interval) {
 	}
 	return bars;
 }
+/** 腾讯美股日 K，作为 Yahoo 历史数据不可用时的兜底。 */
+async function fetchTencentUsKline(inst) {
+	if (inst.market !== "US") return [];
+	const symbol = `us${inst.yahooSymbol.replace(/-/g, ".")}`;
+	const res = await fetchWithTimeout$1(`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=${encodeURIComponent(`${symbol},day,,,260,qfq`)}`);
+	if (!res.ok) throw new Error(`Tencent US kline HTTP ${res.status}`);
+	const json = await res.json();
+	const entry = Object.values(json.data ?? {})[0];
+	const rows = entry?.qfqday ?? entry?.day;
+	if (!Array.isArray(rows)) return [];
+	const bars = [];
+	for (const row of rows) {
+		if (!Array.isArray(row) || row.length < 6) continue;
+		const timestamp = Date.parse(`${row[0]}T00:00:00-05:00`);
+		const open = Number.parseFloat(row[1]);
+		const close = Number.parseFloat(row[2]);
+		const high = Number.parseFloat(row[3]);
+		const low = Number.parseFloat(row[4]);
+		const volume = Number.parseFloat(row[5]);
+		if (!Number.isFinite(timestamp) || !Number.isFinite(open) || !Number.isFinite(close) || !Number.isFinite(high) || !Number.isFinite(low)) continue;
+		bars.push({
+			timestamp,
+			open,
+			high,
+			low,
+			close,
+			volume: Number.isFinite(volume) ? volume : 0
+		});
+	}
+	return bars;
+}
 async function fetchKlineBars(inst, interval, forceRefresh = false) {
 	const cacheKey = `${inst.id}::${interval}`;
 	const cached = klineCache.get(cacheKey);
@@ -784,9 +904,13 @@ async function fetchKlineBars(inst, interval, forceRefresh = false) {
 		bars = await fetchEastmoneyKline(inst, interval);
 		if (bars.length > 0) source = "eastmoney";
 	} catch {}
-	if (bars.length === 0) {
+	if (bars.length === 0) try {
 		bars = await fetchYahooKline(inst, interval);
 		source = "yahoo";
+	} catch {}
+	if (bars.length === 0 && inst.market === "US" && interval === "1d") {
+		bars = await fetchTencentUsKline(inst);
+		source = "tencent";
 	}
 	if (bars.length > 0) klineCache.set(cacheKey, {
 		bars,
@@ -839,6 +963,7 @@ function inferMarketState(instrument, rawState) {
 	const bjMinutes = (now.getUTCHours() + 8) % 24 * 60 + now.getUTCMinutes();
 	if (instrument.market === "CN" || instrument.market === "ETF" || instrument.market === "INDEX" && instrument.currency === "CNY") return bjMinutes >= 570 && bjMinutes <= 690 || bjMinutes >= 780 && bjMinutes <= 900 ? "OPEN" : "CLOSED";
 	if (instrument.market === "HK" || instrument.currency === "HKD") return bjMinutes >= 570 && bjMinutes <= 720 || bjMinutes >= 780 && bjMinutes <= 960 ? "OPEN" : "CLOSED";
+	if (instrument.market === "US") return inferUsMarketState();
 	return "OPEN";
 }
 /**
@@ -905,8 +1030,16 @@ async function fetchTencentQuotes(instruments) {
 * Yahoo Finance v8 Chart 接口单标的快照（免 Key，覆盖美股、全球指数、黄金原油）
 */
 async function fetchYahooSingleQuote(inst) {
-	const res = await fetchWithTimeout(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?range=1d&interval=5m`);
-	if (!res.ok) return null;
+	const params = "range=1d&interval=5m";
+	let res = null;
+	for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+		const candidate = await fetchWithTimeout(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
+		if (candidate.ok) {
+			res = candidate;
+			break;
+		}
+	}
+	if (!res) return null;
 	const meta = (await res.json())?.chart?.result?.[0]?.meta;
 	if (!meta) return null;
 	const price = toNumber(meta.regularMarketPrice);
@@ -933,6 +1066,90 @@ async function fetchYahooSingleQuote(inst) {
 		updatedAt: Date.now(),
 		source: "yahoo"
 	};
+}
+/** 腾讯美股快照，作为 Yahoo 限流/符号不可用时的备用源。 */
+async function fetchTencentUsQuotes(instruments) {
+	const valid = instruments.filter((i) => i.market === "US");
+	if (valid.length === 0) return {};
+	const symbolToInstrument = /* @__PURE__ */ new Map();
+	const symbols = [];
+	for (const inst of valid) {
+		const symbol = `us${inst.yahooSymbol.replace(/-/g, ".")}`;
+		symbols.push(symbol);
+		symbolToInstrument.set(symbol.toLowerCase(), inst);
+	}
+	const res = await fetchWithTimeout(`https://qt.gtimg.cn/q=${symbols.join(",")}`);
+	if (!res.ok) throw new Error(`Tencent US quote HTTP ${res.status}`);
+	const buf = await res.arrayBuffer();
+	let text;
+	try {
+		text = new TextDecoder("gbk").decode(buf);
+	} catch {
+		text = new TextDecoder("utf-8").decode(buf);
+	}
+	const out = {};
+	for (const line of text.split(";").map((l) => l.trim()).filter(Boolean)) {
+		const match = line.match(/^v_([^=]+)="([^"]*)"$/);
+		if (!match) continue;
+		const inst = symbolToInstrument.get(match[1].toLowerCase());
+		if (!inst || !match[2]) continue;
+		const parts = match[2].split("~");
+		if (parts.length < 35) continue;
+		const price = toNumber(parts[3]);
+		const prevClose = toNumber(parts[4]);
+		const open = toNumber(parts[5]);
+		const change = toNumber(parts[31], price - prevClose);
+		const changePercent = toNumber(parts[32], prevClose > 0 ? (price - prevClose) / prevClose * 100 : 0);
+		if (price <= 0 && prevClose <= 0) continue;
+		const effectivePrice = price > 0 ? price : prevClose;
+		out[inst.id] = {
+			id: inst.id,
+			code: inst.code,
+			name: inst.name,
+			market: inst.market,
+			price: Number(effectivePrice.toFixed(4)),
+			prevClose: Number(prevClose.toFixed(4)),
+			change: Number(change.toFixed(4)),
+			changePercent: Number(changePercent.toFixed(2)),
+			open: Number((open > 0 ? open : effectivePrice).toFixed(4)),
+			high: Number(toNumber(parts[33], effectivePrice).toFixed(4)),
+			low: Number(toNumber(parts[34], effectivePrice).toFixed(4)),
+			volume: toNumber(parts[6]),
+			currency: parts[35] || inst.currency,
+			marketState: inferUsMarketState(parts[30]),
+			updatedAt: Date.now(),
+			source: "tencent"
+		};
+	}
+	return out;
+}
+/** 美股报价时间使用纽约当地时间；没有有效时间时按美东常规交易时段推断。 */
+function inferUsMarketState(rawTime) {
+	const timeMatch = rawTime?.match(/(\d{1,2}):(\d{2})/);
+	if (timeMatch) {
+		const minutes = Number(timeMatch[1]) * 60 + Number(timeMatch[2]);
+		if (minutes >= 240 && minutes < 570) return "PRE";
+		if (minutes >= 570 && minutes <= 960) return "OPEN";
+		if (minutes > 960 && minutes <= 1200) return "POST";
+		return "CLOSED";
+	}
+	const now = /* @__PURE__ */ new Date();
+	const nyParts = new Intl.DateTimeFormat("en-US", {
+		timeZone: "America/New_York",
+		weekday: "short",
+		hour: "2-digit",
+		minute: "2-digit",
+		hour12: false
+	}).formatToParts(now);
+	const weekday = nyParts.find((part) => part.type === "weekday")?.value;
+	if (weekday === "Sat" || weekday === "Sun") return "CLOSED";
+	const hour = Number(nyParts.find((part) => part.type === "hour")?.value ?? 0);
+	const minute = Number(nyParts.find((part) => part.type === "minute")?.value ?? 0);
+	const minutes = hour * 60 + minute;
+	if (minutes >= 240 && minutes < 570) return "PRE";
+	if (minutes >= 570 && minutes <= 960) return "OPEN";
+	if (minutes > 960 && minutes <= 1200) return "POST";
+	return "CLOSED";
 }
 /** 带并发控制的批量抓取 */
 async function mapWithConcurrency(items, limit, worker) {
@@ -975,6 +1192,10 @@ async function fetchAllQuotes(instruments) {
 			}
 		});
 		for (const q of yahooResults) if (q) quotes[q.id] = q;
+		const missingUs = yahooTargets.filter((inst) => inst.market === "US" && !quotes[inst.id]);
+		if (missingUs.length > 0) try {
+			Object.assign(quotes, await fetchTencentUsQuotes(missingUs));
+		} catch {}
 	}
 	return quotes;
 }
@@ -1086,6 +1307,11 @@ const DEFAULT_WATCHLIST_STATE = {
 };
 let pollTimer = null;
 let rotateCursor = 0;
+function mergeQuotes(current, fresh) {
+	const next = { ...current };
+	for (const [id, quote] of Object.entries(fresh)) if (!next[id] || quote.updatedAt >= next[id].updatedAt) next[id] = quote;
+	return next;
+}
 async function activate(orca) {
 	const log = (msg) => {
 		try {
@@ -1096,6 +1322,7 @@ async function activate(orca) {
 	let settings = { ...DEFAULT_SETTINGS };
 	let quotes = {};
 	let lastUpdatedAt = 0;
+	let refreshInFlight = null;
 	async function loadPersistedState() {
 		if (orca.settings) try {
 			settings = normalizeSettings(await orca.settings.get());
@@ -1106,10 +1333,26 @@ async function activate(orca) {
 			const savedWatchlist = await orca.host.call("storage.get", { key: STORAGE_WATCHLIST_KEY });
 			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length > 0) {
 				const saved = savedWatchlist.value;
+				let migrated = false;
+				const migratedItems = saved.items.map((item) => {
+					const id = canonicalInstrumentId(item.id);
+					if (id === item.id) return item;
+					migrated = true;
+					const code = id.slice(3);
+					return {
+						...item,
+						id,
+						code,
+						yahooSymbol: code
+					};
+				});
 				watchlistState = {
 					...saved,
-					pinnedIds: [...new Set(saved.pinnedIds)]
+					items: migratedItems,
+					pinnedIds: [...new Set(saved.pinnedIds.map((id) => canonicalInstrumentId(id)))],
+					selectedId: canonicalInstrumentId(saved.selectedId)
 				};
+				if (migrated) await saveWatchlist();
 			}
 			if (savedWatchlist?.value && Array.isArray(savedWatchlist.value.items) && savedWatchlist.value.items.length === 0) {
 				log("recovering empty watchlist with defaults");
@@ -1192,12 +1435,9 @@ async function activate(orca) {
 	function findInstrument(id) {
 		return watchlistState.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id);
 	}
-	async function refreshQuotes() {
+	async function fetchFullSnapshot() {
 		const fresh = await fetchAllQuotes([...watchlistState.items, ...GLOBAL_INSTRUMENTS]);
-		quotes = {
-			...quotes,
-			...fresh
-		};
+		quotes = mergeQuotes(quotes, fresh);
 		lastUpdatedAt = Date.now();
 		let renamed = false;
 		watchlistState.items = watchlistState.items.map((item) => {
@@ -1218,6 +1458,37 @@ async function activate(orca) {
 			orca.panels?.post?.("finpulse.quotesUpdated", buildSnapshot());
 		} catch {}
 		return buildSnapshot();
+	}
+	async function refreshQuotes() {
+		if (refreshInFlight) return await refreshInFlight;
+		refreshInFlight = fetchFullSnapshot().finally(() => {
+			refreshInFlight = null;
+		});
+		return await refreshInFlight;
+	}
+	async function refreshAddedInstrument(instrument) {
+		try {
+			const quote = (await fetchAllQuotes([instrument]))[instrument.id];
+			if (!quote) return;
+			quotes = mergeQuotes(quotes, { [instrument.id]: quote });
+			lastUpdatedAt = Date.now();
+			let renamed = false;
+			watchlistState.items = watchlistState.items.map((item) => {
+				if (item.id === instrument.id && quote.name !== item.name && (item.name.startsWith("SH") || item.name.startsWith("SZ") || item.name.startsWith("BJ") || item.name.startsWith("HK:"))) {
+					renamed = true;
+					return {
+						...item,
+						name: quote.name
+					};
+				}
+				return item;
+			});
+			if (renamed) await saveWatchlist();
+			orca.panels?.post?.("finpulse.quotesUpdated", buildSnapshot());
+			await updateStatusBars();
+		} catch (err) {
+			log(`quote refresh for ${instrument.id} failed: ${String(err)}`);
+		}
 	}
 	function restartPolling() {
 		if (pollTimer) clearInterval(pollTimer);
@@ -1258,7 +1529,9 @@ async function activate(orca) {
 		if (!watchlistState.items.some((i) => i.id === parsed.id)) watchlistState.items = [parsed, ...watchlistState.items];
 		watchlistState.selectedId = parsed.id;
 		await saveWatchlist();
-		return await refreshQuotes();
+		const next = buildSnapshot();
+		refreshAddedInstrument(parsed);
+		return next;
 	});
 	registerHandler("finpulse.searchSymbols", async (input) => {
 		return { suggestions: dedupeSuggestions(await searchInstruments(String(input.query || ""))) };
@@ -1270,7 +1543,9 @@ async function activate(orca) {
 		if (!watchlistState.items.some((item) => item.id === parsed.id)) watchlistState.items = [parsed, ...watchlistState.items];
 		watchlistState.selectedId = parsed.id;
 		await saveWatchlist();
-		return await refreshQuotes();
+		const next = buildSnapshot();
+		refreshAddedInstrument(parsed);
+		return next;
 	});
 	registerHandler("finpulse.removeSymbol", async (input) => {
 		const id = String(input.id || "");
