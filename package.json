@@ -1,6 +1,6 @@
 {
   "name": "finpulse",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "FinPulse - Orca multi-market financial plugin (A-shares, HK, US, Global Indices, Gold & Oil)",

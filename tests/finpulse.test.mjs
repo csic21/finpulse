@@ -360,6 +360,52 @@ test('非低调模式使用独立的中性平盘色而不是主题文字灰', ()
   assert.deepEqual(stealth, { up: '#b2b7c2', down: '#5e6472', flat: '#8b92a0' })
 })
 
+test('腾讯行情缺失 PE/PB 时不会向快照写入显式 undefined', async () => {
+  const { fetchAllQuotes } = await import('../src/worker/providers/quotes.ts')
+  const inst = {
+    id: 'CN:sh600160',
+    code: '600160',
+    name: '巨化股份',
+    market: 'CN',
+    tencentSymbol: 'sh600160',
+    eastmoneySecId: '1.600160',
+    yahooSymbol: '600160.SS',
+    currency: 'CNY',
+  }
+  const fields = Array.from({ length: 50 }, () => '')
+  fields[1] = '巨化股份'
+  fields[3] = '24.08'
+  fields[4] = '23.5'
+  fields[5] = '23.7'
+  fields[6] = '12345'
+  fields[31] = '0.58'
+  fields[32] = '2.47'
+  fields[33] = '24.5'
+  fields[34] = '23.4'
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response(`v_sh600160="${fields.join('~')}";`, { status: 200 })
+  try {
+    const quotes = await fetchAllQuotes([inst])
+    const quote = quotes[inst.id]
+    assert.ok(quote)
+    assert.equal(Object.hasOwn(quote, 'trailingPE'), false)
+    assert.equal(Object.hasOwn(quote, 'priceToBook'), false)
+    assert.doesNotThrow(() => JSON.stringify(quotes))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('窄高度图表会压缩成交量副图并为主图保留可操作空间', () => {
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  assert.match(page, /resolveSubPaneHeight/)
+  assert.match(page, /reservedForMain = 140/)
+  assert.match(page, /minHeight: Math\.min\(subPaneHeight, 28\)/)
+  assert.match(page, /dragEnabled: true/)
+  assert.match(page, /syncIndicatorPaneVisibility/)
+})
+
 test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
   const html = readFileSync(new URL('../panel/board.html', import.meta.url), 'utf8')
   const ids = [

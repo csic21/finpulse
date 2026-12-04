@@ -93,7 +93,10 @@ let companyProfile: CompanyProfile | null = null
 let companyLoading = false
 let companyRequestSeq = 0
 let activeResearchTab: 'overview' | 'finance' | 'news' = 'overview'
-let researchCollapsed = false
+const initialCompactViewport = window.innerWidth < 760 || window.innerHeight < 760
+let researchCollapsed = initialCompactViewport
+let researchCollapsedAuto = initialCompactViewport
+let researchLayoutOverride = false
 
 function scheduleChartLayout(): void {
   if (chartLayoutFrame) cancelAnimationFrame(chartLayoutFrame)
@@ -109,6 +112,21 @@ function syncChartViewport(): void {
   if (!chart) return
   const el = document.getElementById('kline-canvas')
   if (!el || el.clientWidth < 1 || el.clientHeight < 1) return
+  syncResearchForViewport()
+  chart.resize()
+  if (!chartDataReady) return
+  const compact = el.clientWidth < 600
+  const subPaneHeight = resolveSubPaneHeight(el.clientHeight, subPaneIds.size, compact)
+  for (const [, paneId] of subPaneIds) {
+    chart.setPaneOptions({
+      id: paneId,
+      height: subPaneHeight,
+      minHeight: Math.min(subPaneHeight, 28),
+      dragEnabled: true,
+    })
+  }
+  syncIndicatorPaneVisibility()
+  syncIndicatorButtons()
   chart.resize()
   if (followLatestBar && latestBarCount > 0) {
     chart.scrollToRealTime()
@@ -117,22 +135,113 @@ function syncChartViewport(): void {
 
 function prepareChartViewport(): void {
   if (!chart) return
-  const displayWidth =
-    chart.getSize('candle_pane')?.width ??
-    document.getElementById('kline-canvas')?.clientWidth ??
-    520
+  const canvas = document.getElementById('kline-canvas')
+  const displayWidth = chart.getSize('candle_pane')?.width ?? canvas?.clientWidth ?? 520
+  const displayHeight = canvas?.clientHeight ?? 0
   const compact = displayWidth < 600
   const plotWidth = Math.max(120, displayWidth - 48)
   chart.setOffsetRightDistance(44)
   chart.setMaxOffsetRightDistance(Math.max(600, plotWidth))
   chart.setMaxOffsetLeftDistance(160)
   followLatestBar = true
-  chart.setBarSpace(Math.max(2, Math.min(8, plotWidth / 90)))
-  const subPaneHeight = compact ? 52 : 64
-  for (const [name, paneId] of subPaneIds) {
-    chart.setPaneOptions({ id: paneId, height: subPaneHeight })
+  syncIndicatorPaneVisibility()
+  syncIndicatorButtons()
+  const subPaneHeight = resolveSubPaneHeight(displayHeight, subPaneIds.size, compact)
+  for (const [, paneId] of subPaneIds) {
+    chart.setPaneOptions({
+      id: paneId,
+      height: subPaneHeight,
+      minHeight: Math.min(subPaneHeight, 28),
+      dragEnabled: true,
+    })
+  }
+  const mainHeight = Math.max(1, displayHeight - subPaneHeight * subPaneIds.size - 24)
+  if (mainHeight >= 140) {
+    chart.setBarSpace(Math.max(2, Math.min(8, plotWidth / 90)))
   }
   scheduleChartLayout()
+}
+
+function syncResearchForViewport(): void {
+  if (researchLayoutOverride) return
+  const compact = window.innerWidth < 760 || window.innerHeight < 760
+  if (compact === researchCollapsed && compact === researchCollapsedAuto) return
+  if (compact && researchCollapsed) {
+    researchCollapsedAuto = true
+    return
+  }
+  if (compact && !researchCollapsed) {
+    researchCollapsed = true
+    researchCollapsedAuto = true
+    renderResearch()
+    return
+  }
+  if (!compact && researchCollapsed && researchCollapsedAuto) {
+    researchCollapsed = false
+    researchCollapsedAuto = false
+    renderResearch()
+  }
+}
+
+/**
+ * 主图至少保留约 140px；高度不足时先压缩副图，再隐藏副图，避免成交量把 K 线挤成一条线。
+ */
+function resolveSubPaneHeight(
+  canvasHeight: number,
+  paneCount: number,
+  compact: boolean
+): number {
+  if (paneCount < 1 || canvasHeight < 1) return compact ? 44 : 52
+  const preferred = compact ? 44 : 52
+  const reservedForMain = 140
+  const xAxisHeight = 24
+  const separatorHeight = 1
+  const available = canvasHeight - reservedForMain - xAxisHeight - separatorHeight * paneCount
+  const perPane = Math.floor(available / paneCount)
+  return Math.max(28, Math.min(preferred, perPane))
+}
+
+function syncIndicatorPaneVisibility(): void {
+  if (!chart) return
+  const canvasHeight = document.getElementById('kline-canvas')?.clientHeight ?? 0
+  const canShowOptionalPanes = canvasHeight >= 380
+
+  for (const name of ['MACD', 'KDJ']) {
+    if (!activeIndicators.has(name)) continue
+    const existingPane = subPaneIds.get(name)
+    if (existingPane) continue
+    const currentHeight = chart.getSize('candle_pane')?.height ?? 0
+    if (!canShowOptionalPanes || currentHeight < 180) break
+    const paneId = chart.createIndicator(name, false, {
+      height: 64,
+      minHeight: 28,
+      dragEnabled: true,
+    })
+    if (paneId) subPaneIds.set(name, paneId)
+  }
+
+  if (!canShowOptionalPanes) {
+    for (const name of ['MACD', 'KDJ']) {
+      const paneId = subPaneIds.get(name)
+      if (!paneId) continue
+      chart.removeIndicator(paneId, name)
+      subPaneIds.delete(name)
+    }
+  }
+}
+
+function syncIndicatorButtons(): void {
+  document.querySelectorAll<HTMLElement>('#indicator-group [data-ind]').forEach((button) => {
+    const name = button.getAttribute('data-ind')
+    if (!name) return
+    button.classList.toggle('active', activeIndicators.has(name))
+    const paneHidden =
+      chartDataReady &&
+      (name === 'MACD' || name === 'KDJ') &&
+      activeIndicators.has(name) &&
+      !subPaneIds.has(name)
+    button.classList.toggle('is-compact-hidden', paneHidden)
+  })
 }
 
 function fmtPrice(v: number | undefined): string {
@@ -974,6 +1083,7 @@ function bindChartFollowReset(el: HTMLElement): void {
 
 function syncIndicators(): void {
   if (!chart) return
+  syncIndicatorButtons()
 
   chart.removeIndicator('candle_pane', 'MA')
   if (activeIndicators.has('MA')) {
@@ -987,9 +1097,14 @@ function syncIndicators(): void {
   for (const name of ['VOL', 'MACD', 'KDJ']) {
     const existingPane = subPaneIds.get(name)
     if (activeIndicators.has(name) && !existingPane) {
+      if (name !== 'VOL') {
+        syncIndicatorPaneVisibility()
+        syncIndicatorButtons()
+        continue
+      }
       const paneId = chart.createIndicator(name, false, {
-        height: window.innerWidth < 520 ? 56 : 64,
-        minHeight: 48,
+        height: 44,
+        minHeight: 28,
         dragEnabled: true,
       })
       if (paneId) subPaneIds.set(name, paneId)
@@ -998,6 +1113,7 @@ function syncIndicators(): void {
       subPaneIds.delete(name)
     }
   }
+  syncIndicatorButtons()
 }
 
 function renderIndicatorSummary(summary: IndicatorSummary): void {
@@ -1335,15 +1451,18 @@ function bindEvents(): void {
     if (!tab) return
     if (tab === activeResearchTab) {
       researchCollapsed = !researchCollapsed
+      researchLayoutOverride = true
     } else {
       activeResearchTab = tab
       researchCollapsed = false
+      researchLayoutOverride = true
     }
     renderResearch()
   })
 
   document.getElementById('btn-research-collapse')!.addEventListener('click', () => {
     researchCollapsed = !researchCollapsed
+    researchLayoutOverride = true
     renderResearch()
     scheduleChartLayout()
   })

@@ -949,6 +949,17 @@ function toNumber(raw, fallback = 0) {
 	}
 	return fallback;
 }
+/** Orca 的 plugin.request 会按严格 JSON schema 校验 worker 返回值；可选字段缺失时必须省略。 */
+function optionalPositive(value) {
+	return Number.isFinite(value) && value > 0 ? value : void 0;
+}
+function withOptionalQuoteMetrics(quote, parts) {
+	const trailingPE = optionalPositive(toNumber(parts[39], 0));
+	const priceToBook = optionalPositive(toNumber(parts[46], 0));
+	if (trailingPE !== void 0) quote.trailingPE = trailingPE;
+	if (priceToBook !== void 0) quote.priceToBook = priceToBook;
+	return quote;
+}
 function inferMarketState(instrument, rawState) {
 	if (rawState) {
 		const u = rawState.toUpperCase();
@@ -1005,7 +1016,7 @@ async function fetchTencentQuotes(instruments) {
 		const high = toNumber(parts[33], price);
 		const low = toNumber(parts[34], price);
 		if (price <= 0 && prevClose <= 0) continue;
-		out[inst.id] = {
+		const quote = {
 			id: inst.id,
 			code: inst.code,
 			name: inst.name.startsWith("SH") || inst.name.startsWith("SZ") || inst.name.startsWith("HK:") ? name : inst.name,
@@ -1019,13 +1030,12 @@ async function fetchTencentQuotes(instruments) {
 			low: low > 0 ? low : price,
 			volume,
 			marketCap: toNumber(parts[45], 0) * 1e8,
-			trailingPE: toNumber(parts[39], 0) || void 0,
-			priceToBook: toNumber(parts[46], 0) || void 0,
 			currency: inst.currency,
 			marketState: inferMarketState(inst),
 			updatedAt: Date.now(),
 			source: "tencent"
 		};
+		out[inst.id] = withOptionalQuoteMetrics(quote, parts);
 	}
 	return out;
 }
@@ -1105,7 +1115,7 @@ async function fetchTencentUsQuotes(instruments) {
 		const changePercent = toNumber(parts[32], prevClose > 0 ? (price - prevClose) / prevClose * 100 : 0);
 		if (price <= 0 && prevClose <= 0) continue;
 		const effectivePrice = price > 0 ? price : prevClose;
-		out[inst.id] = {
+		const quote = {
 			id: inst.id,
 			code: inst.code,
 			name: inst.name,
@@ -1119,13 +1129,12 @@ async function fetchTencentUsQuotes(instruments) {
 			low: Number(toNumber(parts[34], effectivePrice).toFixed(4)),
 			volume: toNumber(parts[6]),
 			marketCap: toNumber(parts[45], 0) * 1e8,
-			trailingPE: toNumber(parts[39], 0) || void 0,
-			priceToBook: toNumber(parts[46], 0) || void 0,
 			currency: parts[35] || inst.currency,
 			marketState: inferUsMarketState(parts[30]),
 			updatedAt: Date.now(),
 			source: "tencent"
 		};
+		out[inst.id] = withOptionalQuoteMetrics(quote, parts);
 	}
 	return out;
 }

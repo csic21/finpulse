@@ -1050,6 +1050,10 @@ body {
   font-weight: 600;
 }
 
+.tv-bar-btn.is-compact-hidden.active {
+  opacity: 0.55;
+}
+
 /* K 线主画布 */
 .tv-canvas-stage {
   position: relative;

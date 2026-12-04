@@ -30,6 +30,22 @@ function toNumber(raw: string | number | undefined | null, fallback = 0): number
   return fallback
 }
 
+/** Orca 的 plugin.request 会按严格 JSON schema 校验 worker 返回值；可选字段缺失时必须省略。 */
+function optionalPositive(value: number): number | undefined {
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+function withOptionalQuoteMetrics(
+  quote: Quote,
+  parts: string[]
+): Quote {
+  const trailingPE = optionalPositive(toNumber(parts[39], 0))
+  const priceToBook = optionalPositive(toNumber(parts[46], 0))
+  if (trailingPE !== undefined) quote.trailingPE = trailingPE
+  if (priceToBook !== undefined) quote.priceToBook = priceToBook
+  return quote
+}
+
 function inferMarketState(instrument: Instrument, rawState?: string): Quote['marketState'] {
   if (rawState) {
     const u = rawState.toUpperCase()
@@ -117,7 +133,7 @@ async function fetchTencentQuotes(instruments: Instrument[]): Promise<Record<str
 
     if (price <= 0 && prevClose <= 0) continue
 
-    out[inst.id] = {
+    const quote: Quote = {
       id: inst.id,
       code: inst.code,
       name: inst.name.startsWith('SH') || inst.name.startsWith('SZ') || inst.name.startsWith('HK:')
@@ -133,13 +149,12 @@ async function fetchTencentQuotes(instruments: Instrument[]): Promise<Record<str
       low: low > 0 ? low : price,
       volume,
       marketCap: toNumber(parts[45], 0) * 100_000_000,
-      trailingPE: toNumber(parts[39], 0) || undefined,
-      priceToBook: toNumber(parts[46], 0) || undefined,
       currency: inst.currency,
       marketState: inferMarketState(inst),
       updatedAt: Date.now(),
       source: 'tencent',
     }
+    out[inst.id] = withOptionalQuoteMetrics(quote, parts)
   }
 
   return out
@@ -258,7 +273,7 @@ async function fetchTencentUsQuotes(instruments: Instrument[]): Promise<Record<s
     if (price <= 0 && prevClose <= 0) continue
 
     const effectivePrice = price > 0 ? price : prevClose
-    out[inst.id] = {
+    const quote: Quote = {
       id: inst.id,
       code: inst.code,
       name: inst.name,
@@ -272,13 +287,12 @@ async function fetchTencentUsQuotes(instruments: Instrument[]): Promise<Record<s
       low: Number(toNumber(parts[34], effectivePrice).toFixed(4)),
       volume: toNumber(parts[6]),
       marketCap: toNumber(parts[45], 0) * 100_000_000,
-      trailingPE: toNumber(parts[39], 0) || undefined,
-      priceToBook: toNumber(parts[46], 0) || undefined,
       currency: parts[35] || inst.currency,
       marketState: inferUsMarketState(parts[30]),
       updatedAt: Date.now(),
       source: 'tencent',
     }
+    out[inst.id] = withOptionalQuoteMetrics(quote, parts)
   }
   return out
 }
