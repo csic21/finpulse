@@ -14182,6 +14182,8 @@
 	let latestBarCount = 0;
 	let followLatestBar = true;
 	let chartHookupKey = "";
+	let chartDrag = null;
+	let chartLastScrollAt = 0;
 	let companyProfile = null;
 	let companyLoading = false;
 	let companyRequestSeq = 0;
@@ -14217,7 +14219,7 @@
 		syncIndicatorPaneVisibility();
 		syncIndicatorButtons();
 		chart.resize();
-		if (followLatestBar && latestBarCount > 0) chart.scrollToRealTime();
+		if (followLatestBar && latestBarCount > 0 && performance.now() - chartLastScrollAt > 400) chart.scrollToRealTime();
 	}
 	function prepareChartViewport() {
 		if (!chart) return;
@@ -15006,13 +15008,25 @@
 	}
 	function bindChartFollowReset(el) {
 		el.addEventListener("wheel", (event) => {
-			if (!chart || !event.shiftKey) return;
-			const distance = event.deltaY || event.deltaX;
-			if (distance === 0) return;
+			if (!chart) return;
+			if (Math.abs(event.deltaX) > Math.abs(event.deltaY) * 1.2) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				followLatestBar = false;
+				chart.scrollByDistance(-event.deltaX);
+				return;
+			}
+			const delta = event.deltaY;
+			if (delta === 0) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			followLatestBar = false;
-			chart.scrollByDistance(-distance);
+			const rect = el.getBoundingClientRect();
+			const scale = Math.max(.8, Math.min(1.2, Math.exp(-delta / 900)));
+			const barSpace = chart.getBarSpace();
+			chart.setBarSpace(Math.max(1, Math.min(40, barSpace * scale)));
+			const cursorX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+			chart.scrollByDistance((cursorX - rect.width / 2) * (scale - 1) * .5);
 		}, {
 			capture: true,
 			passive: false
@@ -15023,6 +15037,32 @@
 		el.addEventListener("mousedown", () => {
 			followLatestBar = false;
 		}, { capture: true });
+		el.addEventListener("pointerdown", (event) => {
+			if (!chart || event.button !== 0) return;
+			chartDrag = {
+				pointerId: event.pointerId,
+				x: event.clientX
+			};
+			followLatestBar = false;
+			el.setPointerCapture?.(event.pointerId);
+		});
+		el.addEventListener("pointermove", (event) => {
+			if (!chart || !chartDrag || chartDrag.pointerId !== event.pointerId) return;
+			const dx = event.clientX - chartDrag.x;
+			if (Math.abs(dx) < 1) return;
+			chartDrag.x = event.clientX;
+			chartLastScrollAt = performance.now();
+			chart.scrollByDistance(dx);
+			event.preventDefault();
+		});
+		const endDrag = (event) => {
+			if (!chartDrag || chartDrag.pointerId !== event.pointerId) return;
+			const el = event.currentTarget;
+			if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId);
+			chartDrag = null;
+		};
+		el.addEventListener("pointerup", endDrag);
+		el.addEventListener("pointercancel", endDrag);
 	}
 	function syncIndicators() {
 		if (!chart) return;

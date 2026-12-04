@@ -406,6 +406,15 @@ test('窄高度图表会压缩成交量副图并为主图保留可操作空间',
   assert.match(page, /syncIndicatorPaneVisibility/)
 })
 
+test('主图滚轮缩放与拖拽平移不依赖图表内部鼠标命中', () => {
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  assert.match(page, /chart\.setBarSpace\(Math\.max\(1, Math\.min\(40, barSpace \* scale\)\)\)/)
+  assert.match(page, /chart\.scrollByDistance\(-event\.deltaX\)/)
+  assert.match(page, /chart\.scrollByDistance\(dx\)/)
+  assert.match(page, /setPointerCapture/)
+  assert.match(page, /chartLastScrollAt/)
+})
+
 test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
   const html = readFileSync(new URL('../panel/board.html', import.meta.url), 'utf8')
   const ids = [
