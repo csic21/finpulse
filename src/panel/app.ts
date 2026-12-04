@@ -89,8 +89,6 @@ let chartLayoutFrame = 0
 let latestBarCount = 0
 let followLatestBar = true
 let chartHookupKey = ''
-let chartDrag: { pointerId: number; x: number } | null = null
-let chartLastScrollAt = 0
 let companyProfile: CompanyProfile | null = null
 let companyLoading = false
 let companyRequestSeq = 0
@@ -130,7 +128,7 @@ function syncChartViewport(): void {
   syncIndicatorPaneVisibility()
   syncIndicatorButtons()
   chart.resize()
-  if (followLatestBar && latestBarCount > 0 && performance.now() - chartLastScrollAt > 400) {
+  if (followLatestBar && latestBarCount > 0) {
     chart.scrollToRealTime()
   }
 }
@@ -1070,12 +1068,31 @@ function bindChartFollowReset(el: HTMLElement): void {
       event.preventDefault()
       event.stopImmediatePropagation()
       followLatestBar = false
-      const rect = el.getBoundingClientRect()
-      const scale = Math.max(0.8, Math.min(1.2, Math.exp(-delta / 900)))
+      const normalized =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? event.deltaY * 32
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? event.deltaY * 120
+            : event.deltaY
+      const step = Math.max(-1, Math.min(1, normalized / 100))
+      const scale = 1 + step / 10
       const barSpace = chart.getBarSpace()
-      chart.setBarSpace(Math.max(1, Math.min(40, barSpace * scale)))
+      const nextBarSpace = Math.max(1, Math.min(40, barSpace * scale))
+      if (nextBarSpace === barSpace) return
+      const rect = el.getBoundingClientRect()
       const cursorX = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
-      chart.scrollByDistance((cursorX - rect.width / 2) * (scale - 1) * 0.5)
+      const point = chart.convertFromPixel([{ x: cursorX, y: 0 }], {
+        paneId: 'candle_pane',
+      }) as { dataIndex?: number }
+      chart.setBarSpace(nextBarSpace)
+      if (typeof point?.dataIndex === 'number') {
+        const coordinate = chart.convertToPixel([{ dataIndex: point.dataIndex }], {
+          paneId: 'candle_pane',
+        }) as { x?: number }
+        if (typeof coordinate?.x === 'number') {
+          chart.scrollByDistance(cursorX - coordinate.x)
+        }
+      }
     },
     { capture: true, passive: false }
   )
@@ -1093,29 +1110,6 @@ function bindChartFollowReset(el: HTMLElement): void {
     },
     { capture: true }
   )
-  el.addEventListener('pointerdown', (event) => {
-    if (!chart || event.button !== 0) return
-    chartDrag = { pointerId: event.pointerId, x: event.clientX }
-    followLatestBar = false
-    el.setPointerCapture?.(event.pointerId)
-  })
-  el.addEventListener('pointermove', (event) => {
-    if (!chart || !chartDrag || chartDrag.pointerId !== event.pointerId) return
-    const dx = event.clientX - chartDrag.x
-    if (Math.abs(dx) < 1) return
-    chartDrag.x = event.clientX
-    chartLastScrollAt = performance.now()
-    chart.scrollByDistance(dx)
-    event.preventDefault()
-  })
-  const endDrag = (event: PointerEvent) => {
-    if (!chartDrag || chartDrag.pointerId !== event.pointerId) return
-    const el = event.currentTarget as HTMLElement
-    if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId)
-    chartDrag = null
-  }
-  el.addEventListener('pointerup', endDrag)
-  el.addEventListener('pointercancel', endDrag)
 }
 
 function syncIndicators(): void {
