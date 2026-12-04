@@ -19,8 +19,8 @@ export default defineConfig({
       platform: 'browser',
       target: 'es2022',
       deps: {
-        alwaysBundle: ['klinecharts'],
-        onlyBundle: ['klinecharts'],
+        alwaysBundle: ['lightweight-charts', 'fancy-canvas'],
+        onlyBundle: ['lightweight-charts', 'fancy-canvas'],
       },
       sourcemap: false,
       dts: false,

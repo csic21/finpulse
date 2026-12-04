@@ -397,22 +397,20 @@ test('腾讯行情缺失 PE/PB 时不会向快照写入显式 undefined', async 
   }
 })
 
-test('窄高度图表会压缩成交量副图并为主图保留可操作空间', () => {
+test('图表为主图保留可操作空间并按高度收起副图', () => {
   const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
   assert.match(page, /resolveSubPaneHeight/)
   assert.match(page, /reservedForMain = 140/)
-  assert.match(page, /minHeight: Math\.min\(subPaneHeight, 28\)/)
-  assert.match(page, /dragEnabled: true/)
   assert.match(page, /syncIndicatorPaneVisibility/)
 })
 
-test('主图滚轮缩放与拖拽平移不依赖图表内部鼠标命中', () => {
+test('主图滚轮以光标为中心缩放，横向滚轮平移时间轴', () => {
   const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
-  assert.match(page, /const scale = 1 \+ step \/ 10/)
-  assert.match(page, /chart\.setBarSpace\(nextBarSpace\)/)
-  assert.match(page, /chart\.scrollByDistance\(-event\.deltaX\)/)
-  assert.match(page, /convertFromPixel/)
-  assert.match(page, /convertToPixel/)
+  assert.match(page, /zoomChartAt\(chartWheelAnchor, chartWheelDelta\)/)
+  assert.match(page, /getVisibleLogicalRange\(\)/)
+  assert.match(page, /setVisibleLogicalRange/)
+  assert.match(page, /priceScaleId: 'volume'/)
+  assert.match(page, /scaleMargins: \{ top: 0\.78, bottom: 0 \}/)
 })
 
 test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {

@@ -1,6 +1,6 @@
 {
   "name": "finpulse",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "FinPulse - Orca multi-market financial plugin (A-shares, HK, US, Global Indices, Gold & Oil)",
@@ -11,7 +11,7 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "klinecharts": "^9.8.12"
+    "lightweight-charts": "^5.3.0"
   },
   "devDependencies": {
     "tsrs": "7.1.0-beta.tsrs7",

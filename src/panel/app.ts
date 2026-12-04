@@ -1,5 +1,17 @@
-import { dispose, init, type Chart } from 'klinecharts'
+import {
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type UTCTimestamp,
+} from 'lightweight-charts'
 import { BOARD_INTERVALS, DEFAULT_BOARD, resolveCandleColors } from '../shared/board.ts'
+import { calculateKDJ, calculateMACD, calculateSMA } from '../shared/indicators.ts'
 import type {
   BoardDocument,
   CompanyProfile,
@@ -7,6 +19,7 @@ import type {
   IndicatorSummary,
   Instrument,
   InstrumentSuggestion,
+  KlineBar,
   KlineInterval,
   KlinePayload,
   MarketType,
@@ -81,14 +94,32 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
 let suggestions: InstrumentSuggestion[] = []
 
-let chart: Chart | null = null
-const subPaneIds = new Map<string, string>()
+let chart: IChartApi | null = null
+let candleSeries: ISeriesApi<'Candlestick'> | null = null
+let volumeSeries: ISeriesApi<'Histogram'> | null = null
+const maSeries = new Map<number, ISeriesApi<'Line'>>()
+const subPaneIds = new Map<string, number>()
+let macdSeries: {
+  hist: ISeriesApi<'Histogram'>
+  dif: ISeriesApi<'Line'>
+  dea: ISeriesApi<'Line'>
+} | null = null
+let kdjSeries: {
+  k: ISeriesApi<'Line'>
+  d: ISeriesApi<'Line'>
+  j: ISeriesApi<'Line'>
+} | null = null
+let chartBars: KlineBar[] = []
+let chartPaneCount = 0
 let chartResizeObserver: ResizeObserver | null = null
 let chartResizeFrame = 0
 let chartLayoutFrame = 0
-let latestBarCount = 0
 let followLatestBar = true
 let chartHookupKey = ''
+let chartWheelFrame = 0
+let chartWheelAnchor = 0
+let chartWheelDelta = 0
+let chartColorKey = ''
 let companyProfile: CompanyProfile | null = null
 let companyLoading = false
 let companyRequestSeq = 0
@@ -113,53 +144,69 @@ function syncChartViewport(): void {
   const el = document.getElementById('kline-canvas')
   if (!el || el.clientWidth < 1 || el.clientHeight < 1) return
   syncResearchForViewport()
-  chart.resize()
-  if (!chartDataReady) return
-  const compact = el.clientWidth < 600
-  const subPaneHeight = resolveSubPaneHeight(el.clientHeight, subPaneIds.size, compact)
-  for (const [, paneId] of subPaneIds) {
-    chart.setPaneOptions({
-      id: paneId,
-      height: subPaneHeight,
-      minHeight: Math.min(subPaneHeight, 28),
-      dragEnabled: true,
-    })
-  }
+  chart.resize(el.clientWidth, el.clientHeight)
   syncIndicatorPaneVisibility()
+  syncPaneSizes()
   syncIndicatorButtons()
-  chart.resize()
-  if (followLatestBar && latestBarCount > 0) {
-    chart.scrollToRealTime()
-  }
+  applyVolumeScale(el.clientHeight)
+  if (followLatestBar && chartBars.length > 0) chart.timeScale().scrollToRealTime()
 }
 
 function prepareChartViewport(): void {
   if (!chart) return
   const canvas = document.getElementById('kline-canvas')
-  const displayWidth = chart.getSize('candle_pane')?.width ?? canvas?.clientWidth ?? 520
+  const displayWidth = chart.paneSize(0).width || canvas?.clientWidth || 520
   const displayHeight = canvas?.clientHeight ?? 0
-  const compact = displayWidth < 600
-  const plotWidth = Math.max(120, displayWidth - 48)
-  chart.setOffsetRightDistance(44)
-  chart.setMaxOffsetRightDistance(Math.max(600, plotWidth))
-  chart.setMaxOffsetLeftDistance(160)
   followLatestBar = true
   syncIndicatorPaneVisibility()
+  syncPaneSizes()
   syncIndicatorButtons()
-  const subPaneHeight = resolveSubPaneHeight(displayHeight, subPaneIds.size, compact)
-  for (const [, paneId] of subPaneIds) {
-    chart.setPaneOptions({
-      id: paneId,
-      height: subPaneHeight,
-      minHeight: Math.min(subPaneHeight, 28),
-      dragEnabled: true,
-    })
-  }
-  const mainHeight = Math.max(1, displayHeight - subPaneHeight * subPaneIds.size - 24)
-  if (mainHeight >= 140) {
-    chart.setBarSpace(Math.max(2, Math.min(8, plotWidth / 90)))
-  }
+  applyVolumeScale(displayHeight)
+  const plotWidth = Math.max(120, displayWidth - 48)
+  chart.applyOptions({
+    timeScale: {
+      barSpacing: Math.max(2, Math.min(8, plotWidth / 90)),
+      rightOffset: Math.max(2, Math.min(8, plotWidth / 220)),
+      tickMarkFormatter: (time: UTCTimestamp) =>
+        formatChartTime(
+          Number(time),
+          activeInterval !== '1d' && activeInterval !== '1wk' && activeInterval !== '1mo'
+        ),
+    },
+  })
   scheduleChartLayout()
+}
+
+function applyVolumeScale(canvasHeight: number): void {
+  if (!chart || !volumeSeries) return
+  const volumeVisible = activeIndicators.has('VOL')
+  chart.priceScale('right').applyOptions({
+    scaleMargins: { top: 0.06, bottom: volumeVisible ? 0.24 : 0.06 },
+  })
+  if (!volumeVisible) return
+  const topMargin = canvasHeight < 420 ? 0.84 : canvasHeight < 720 ? 0.8 : 0.78
+  chart.priceScale('volume', 0).applyOptions({
+    scaleMargins: { top: topMargin, bottom: 0 },
+  })
+}
+
+function syncPaneSizes(): void {
+  if (!chart) return
+  const canvasHeight = document.getElementById('kline-canvas')?.clientHeight ?? 0
+  const compact = (document.getElementById('kline-canvas')?.clientWidth ?? 0) < 600
+  const paneCount = Math.max(1, chartPaneCount)
+  const subPaneHeight = resolveSubPaneHeight(canvasHeight, paneCount - 1, compact)
+  const mainHeight = Math.max(140, canvasHeight - subPaneHeight * (paneCount - 1) - 24)
+  chart.panes()[0]?.setHeight(mainHeight)
+  for (const paneIndex of subPaneIds.values()) {
+    chart.panes()[paneIndex]?.setHeight(subPaneHeight)
+  }
+}
+
+function remapPaneIndexes(removed: number): void {
+  for (const [name, index] of subPaneIds) {
+    if (index > removed) subPaneIds.set(name, index - 1)
+  }
 }
 
 function syncResearchForViewport(): void {
@@ -192,7 +239,7 @@ function resolveSubPaneHeight(
   compact: boolean
 ): number {
   if (paneCount < 1 || canvasHeight < 1) return compact ? 44 : 52
-  const preferred = compact ? 44 : 52
+  const preferred = compact ? 42 : 48
   const reservedForMain = 140
   const xAxisHeight = 24
   const separatorHeight = 1
@@ -206,28 +253,8 @@ function syncIndicatorPaneVisibility(): void {
   const canvasHeight = document.getElementById('kline-canvas')?.clientHeight ?? 0
   const canShowOptionalPanes = canvasHeight >= 380
 
-  for (const name of ['MACD', 'KDJ']) {
-    if (!activeIndicators.has(name)) continue
-    const existingPane = subPaneIds.get(name)
-    if (existingPane) continue
-    const currentHeight = chart.getSize('candle_pane')?.height ?? 0
-    if (!canShowOptionalPanes || currentHeight < 180) break
-    const paneId = chart.createIndicator(name, false, {
-      height: 64,
-      minHeight: 28,
-      dragEnabled: true,
-    })
-    if (paneId) subPaneIds.set(name, paneId)
-  }
-
-  if (!canShowOptionalPanes) {
-    for (const name of ['MACD', 'KDJ']) {
-      const paneId = subPaneIds.get(name)
-      if (!paneId) continue
-      chart.removeIndicator(paneId, name)
-      subPaneIds.delete(name)
-    }
-  }
+  if (!canShowOptionalPanes) return
+  syncIndicatorSeries({ allowAdd: true })
 }
 
 function syncIndicatorButtons(): void {
@@ -899,6 +926,51 @@ function getCssVar(name: string, fallback: string): string {
   return val || fallback
 }
 
+function toChartTime(timestamp: number): UTCTimestamp {
+  return Math.floor(timestamp / 1000) as UTCTimestamp
+}
+
+function formatChartTime(time: number, intraday: boolean): string {
+  const date = new Date(time * 1000)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  if (!intraday) return `${String(date.getFullYear()).slice(-2)}-${month}-${day}`
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${month}-${day} ${hours}:${minutes}`
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace('#', '')
+  if (value.length !== 6) return hex
+  const r = Number.parseInt(value.slice(0, 2), 16)
+  const g = Number.parseInt(value.slice(2, 4), 16)
+  const b = Number.parseInt(value.slice(4, 6), 16)
+  return `rgba(${r},${g},${b},${alpha})`
+}
+
+function syncFlatBarColors(
+  flat: string,
+  up: string,
+  down: string
+): void {
+  if (!candleSeries) return
+  candleSeries.setData(
+    chartBars.map((bar) => {
+      const flatBar = bar.close === bar.open
+      const color = flatBar ? flat : bar.close > bar.open ? up : down
+      return {
+        time: toChartTime(bar.timestamp),
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        ...(flatBar ? { color: flat, borderColor: flat, wickColor: flat } : {}),
+      }
+    })
+  )
+}
+
 function applyChartStyles(): void {
   if (!chart) return
   const stealth = isStealth()
@@ -910,116 +982,214 @@ function applyChartStyles(): void {
   const gridColor = getCssVar('--tv-border-subtle', '#232733')
   const axisColor = getCssVar('--tv-border', '#2a2e39')
   const panelColor = getCssVar('--tv-panel', '#1e222d')
+  const bgColor = getCssVar('--tv-bg', '#131722')
   const textColor = getCssVar('--tv-text-muted', '#787b86')
-  const fgColor = getCssVar('--tv-text', '#d1d4dc')
 
   const indLines = stealth
-    ? [
-        { color: '#9ca3af', size: 1.1 },
-        { color: '#6b7280', size: 1.1 },
-        { color: '#4b5563', size: 1.1 },
-        { color: '#374151', size: 1.1 },
-      ]
-    : [
-        { color: '#f59e0b', size: 1.2 },
-        { color: '#2962ff', size: 1.2 },
-        { color: '#ab47bc', size: 1.2 },
-        { color: '#ec407a', size: 1.2 },
-      ]
+    ? ['#b2b7c2', '#8b92a0', '#6b7280', '#4b5563']
+    : ['#f59e0b', '#2962ff', '#ab47bc', '#ec407a']
 
-  chart.setStyles({
+  chart.applyOptions({
+    layout: {
+      background: { type: ColorType.Solid, color: bgColor },
+      textColor,
+      fontSize: 11,
+      fontFamily:
+        '-apple-system, BlinkMacSystemFont, "Trebuchet MS", "SF Pro Text", "PingFang SC", Roboto, sans-serif',
+      panes: {
+        enableResize: true,
+        separatorColor: axisColor,
+        separatorHoverColor: 'rgba(41, 98, 255, 0.25)',
+      },
+      attributionLogo: true,
+    },
     grid: {
-      horizontal: { color: gridColor, style: 'solid' as never, size: 1 },
-      vertical: { color: gridColor, style: 'solid' as never, size: 1 },
-    },
-    candle: {
-      bar: {
-        upColor,
-        downColor,
-        noChangeColor: flatColor,
-        upBorderColor: upColor,
-        downBorderColor: downColor,
-        noChangeBorderColor: flatColor,
-        upWickColor: upColor,
-        downWickColor: downColor,
-        noChangeWickColor: flatColor,
-      },
-      priceMark: {
-        high: { color: textColor },
-        low: { color: textColor },
-        last: {
-          upColor,
-          downColor,
-          noChangeColor: flatColor,
-          text: {
-            color: '#ffffff',
-          },
-        },
-      },
-      tooltip: {
-        text: { color: fgColor, size: 11 },
-      },
-    },
-    indicator: {
-      ohlc: {
-        upColor,
-        downColor,
-        noChangeColor: flatColor,
-      },
-      bars: [
-        {
-          style: 'fill' as never,
-          borderStyle: 'solid' as never,
-          borderSize: 1,
-          borderDashedValue: [2, 2],
-          upColor,
-          downColor,
-          noChangeColor: flatColor,
-        },
-      ],
-      lines: indLines,
-      tooltip: {
-        text: { color: fgColor, size: 11 },
-      },
-    },
-    xAxis: {
-      axisLine: { color: axisColor },
-      tickLine: { color: axisColor },
-      tickText: { color: textColor, size: 10.5 },
-    },
-    yAxis: {
-      axisLine: { color: axisColor },
-      tickLine: { color: axisColor },
-      tickText: { color: textColor, size: 10.5 },
-    },
-    separator: {
-      size: 1,
-      color: axisColor,
-      activeBackgroundColor: 'rgba(41, 98, 255, 0.25)',
+      vertLines: { color: gridColor, style: LineStyle.Solid },
+      horzLines: { color: gridColor, style: LineStyle.Solid },
     },
     crosshair: {
-      horizontal: {
-        line: { color: textColor, style: 'dashed' as never },
-        text: { backgroundColor: panelColor, color: fgColor, borderColor: axisColor },
+      mode: CrosshairMode.Normal,
+      vertLine: {
+        color: textColor,
+        width: 1,
+        style: LineStyle.Dashed,
+        labelVisible: true,
+        labelBackgroundColor: panelColor,
       },
-      vertical: {
-        line: { color: textColor, style: 'dashed' as never },
-        text: { backgroundColor: panelColor, color: fgColor, borderColor: axisColor },
+      horzLine: {
+        color: textColor,
+        width: 1,
+        style: LineStyle.Dashed,
+        labelVisible: true,
+        labelBackgroundColor: panelColor,
       },
     },
+    rightPriceScale: {
+      borderColor: axisColor,
+      textColor,
+      scaleMargins: { top: 0.06, bottom: 0.24 },
+    },
+    timeScale: {
+      borderColor: axisColor,
+      secondsVisible: false,
+      shiftVisibleRangeOnNewBar: true,
+      rightBarStaysOnScroll: true,
+      tickMarkFormatter: (time: UTCTimestamp) =>
+        formatChartTime(
+          Number(time),
+          activeInterval !== '1d' && activeInterval !== '1wk' && activeInterval !== '1mo'
+        ),
+    },
+    localization: {
+      locale: 'zh-CN',
+      dateFormat: 'yyyy-MM-dd',
+      priceFormatter: (price: number) => fmtPrice(price),
+      timeFormatter: (time: UTCTimestamp) =>
+        formatChartTime(Number(time), activeInterval !== '1d' && activeInterval !== '1wk' && activeInterval !== '1mo'),
+    },
+    handleScroll: {
+      mouseWheel: false,
+      pressedMouseMove: true,
+      horzTouchDrag: true,
+      vertTouchDrag: false,
+    },
+    handleScale: {
+      mouseWheel: false,
+      pinch: true,
+      axisPressedMouseMove: { time: true, price: true },
+      axisDoubleClickReset: { time: true, price: true },
+    },
   })
+
+  const colorKey = `${stealth}:${isGlobal}`
+  if (colorKey !== chartColorKey) {
+    chartColorKey = colorKey
+    syncFlatBarColors(flatColor, upColor, downColor)
+    syncIndicatorSeries({ allowAdd: true })
+  }
+  candleSeries?.applyOptions({
+    upColor,
+    downColor,
+    wickUpColor: upColor,
+    wickDownColor: downColor,
+    borderUpColor: upColor,
+    borderDownColor: downColor,
+    borderVisible: false,
+    priceLineColor: downColor,
+    lastValueVisible: true,
+    priceLineVisible: true,
+    priceLineWidth: 1,
+    priceLineStyle: LineStyle.Dashed,
+  })
+  volumeSeries?.applyOptions({ priceLineVisible: false, lastValueVisible: false, priceLineWidth: 1 })
+  const maColors = ['#f59e0b', '#2962ff', '#ab47bc', '#ec407a']
+  for (const [period, series] of maSeries) {
+    const colorIndex = Math.max(0, [5, 10, 20, 60].indexOf(period))
+    series.applyOptions({
+      color: stealth ? indLines[colorIndex % indLines.length] : maColors[colorIndex],
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    })
+  }
+  macdSeries?.hist.applyOptions({ base: 0 })
+  macdSeries?.dif.applyOptions({ color: indLines[1], lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+  macdSeries?.dea.applyOptions({ color: indLines[0], lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+  kdjSeries?.k.applyOptions({ color: indLines[0], lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+  kdjSeries?.d.applyOptions({ color: indLines[1], lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+  kdjSeries?.j.applyOptions({ color: indLines[2], lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
 }
 
 function ensureChart(): void {
   const el = document.getElementById('kline-canvas')!
   if (!chart) {
-    chart = init(el, {
-      locale: 'zh-CN',
-      layout: [
-        { type: 'candle' as never },
-      ],
+    chart = createChart(el, {
+      autoSize: false,
+      width: Math.max(1, el.clientWidth),
+      height: Math.max(1, el.clientHeight),
+      layout: {
+        background: { type: ColorType.Solid, color: getCssVar('--tv-bg', '#131722') },
+        textColor: getCssVar('--tv-text-muted', '#787b86'),
+        fontSize: 11,
+        panes: {
+          enableResize: true,
+          separatorColor: getCssVar('--tv-border', '#2a2e39'),
+          separatorHoverColor: 'rgba(41, 98, 255, 0.25)',
+        },
+        attributionLogo: true,
+      },
+      crosshair: { mode: CrosshairMode.Normal },
+      rightPriceScale: {
+        borderColor: getCssVar('--tv-border', '#2a2e39'),
+        scaleMargins: { top: 0.06, bottom: 0.24 },
+      },
+      timeScale: {
+        borderColor: getCssVar('--tv-border', '#2a2e39'),
+        secondsVisible: false,
+        rightOffset: 4,
+        barSpacing: 6,
+        minBarSpacing: 0.75,
+        maxBarSpacing: 40,
+        shiftVisibleRangeOnNewBar: true,
+        rightBarStaysOnScroll: true,
+        tickMarkFormatter: (time: UTCTimestamp) =>
+          formatChartTime(
+            Number(time),
+            activeInterval !== '1d' && activeInterval !== '1wk' && activeInterval !== '1mo'
+          ),
+      },
+      localization: {
+        locale: 'zh-CN',
+        dateFormat: 'yyyy-MM-dd',
+        priceFormatter: (price: number) => fmtPrice(price),
+      },
+      handleScroll: {
+        mouseWheel: false,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: false,
+      },
+      handleScale: {
+        mouseWheel: false,
+        pinch: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+      },
     })
-    if (!chart) console.error('[finpulse] chart init returned null', { width: el.clientWidth, height: el.clientHeight })
+    if (!chart) {
+      console.error('[finpulse] chart init returned null', {
+        width: el.clientWidth,
+        height: el.clientHeight,
+      })
+      return
+    }
+    candleSeries = chart.addSeries(CandlestickSeries, {
+      upColor: '#f23645',
+      downColor: '#089981',
+      borderVisible: false,
+      wickUpColor: '#f23645',
+      wickDownColor: '#089981',
+      priceLineVisible: true,
+      lastValueVisible: true,
+      priceLineStyle: LineStyle.Dashed,
+      priceLineWidth: 1,
+    })
+    volumeSeries = chart.addSeries(
+      HistogramSeries,
+      {
+        priceScaleId: 'volume',
+        priceFormat: { type: 'volume' },
+        priceLineVisible: false,
+        lastValueVisible: false,
+      },
+      0
+    )
+    chart.priceScale('volume', 0).applyOptions({
+      scaleMargins: { top: 0.78, bottom: 0 },
+      borderVisible: false,
+      visible: false,
+    })
+    chartPaneCount = 1
     applyChartStyles()
     bindChartFollowReset(el)
     observeChartSize(el)
@@ -1060,7 +1230,14 @@ function bindChartFollowReset(el: HTMLElement): void {
         event.preventDefault()
         event.stopImmediatePropagation()
         followLatestBar = false
-        chart.scrollByDistance(-event.deltaX)
+        const range = chart.timeScale().getVisibleLogicalRange()
+        if (range) {
+          const shift = event.deltaX / 12
+          chart.timeScale().setVisibleLogicalRange({
+            from: range.from + shift,
+            to: range.to + shift,
+          })
+        }
         return
       }
       const delta = event.deltaY
@@ -1075,76 +1252,203 @@ function bindChartFollowReset(el: HTMLElement): void {
             ? event.deltaY * 120
             : event.deltaY
       const step = Math.max(-1, Math.min(1, normalized / 100))
-      const scale = 1 + step / 10
-      const barSpace = chart.getBarSpace()
-      const nextBarSpace = Math.max(1, Math.min(40, barSpace * scale))
-      if (nextBarSpace === barSpace) return
-      const rect = el.getBoundingClientRect()
-      const cursorX = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
-      const point = chart.convertFromPixel([{ x: cursorX, y: 0 }], {
-        paneId: 'candle_pane',
-      }) as { dataIndex?: number }
-      chart.setBarSpace(nextBarSpace)
-      if (typeof point?.dataIndex === 'number') {
-        const coordinate = chart.convertToPixel([{ dataIndex: point.dataIndex }], {
-          paneId: 'candle_pane',
-        }) as { x?: number }
-        if (typeof coordinate?.x === 'number') {
-          chart.scrollByDistance(cursorX - coordinate.x)
-        }
-      }
+      chartWheelAnchor = Math.max(0, Math.min(el.clientWidth, event.clientX - el.getBoundingClientRect().left))
+      chartWheelDelta += step
+      if (chartWheelFrame) return
+      chartWheelFrame = requestAnimationFrame(() => {
+        chartWheelFrame = 0
+        zoomChartAt(chartWheelAnchor, chartWheelDelta)
+        chartWheelDelta = 0
+      })
     },
     { capture: true, passive: false }
   )
-  el.addEventListener(
-    'wheel',
-    () => {
-      followLatestBar = false
-    },
-    { capture: true }
-  )
-  el.addEventListener(
-    'mousedown',
-    () => {
-      followLatestBar = false
-    },
-    { capture: true }
-  )
+  el.addEventListener('pointerdown', () => {
+    followLatestBar = false
+  }, { capture: true })
 }
 
-function syncIndicators(): void {
-  if (!chart) return
-  syncIndicatorButtons()
+function zoomChartAt(anchorX: number, steps: number): void {
+  if (!chart || steps === 0) return
+  const timeScale = chart.timeScale()
+  const current = timeScale.getVisibleLogicalRange()
+  if (!current) return
+  const paneWidth = chart.paneSize(0).width
+  if (paneWidth <= 0) return
+  const ratio = Math.max(0.1, Math.min(1, anchorX / paneWidth))
+  const scale = Math.exp(-steps * 0.25)
+  const nextWidth = Math.max(6, Math.min(chartBars.length + 10, (current.to - current.from) * scale))
+  if (Math.abs(nextWidth - (current.to - current.from)) < 0.01) return
+  const anchorLogical = current.from + (current.to - current.from) * ratio
+  const nextFrom = anchorLogical - nextWidth * ratio
+  timeScale.setVisibleLogicalRange({ from: nextFrom, to: nextFrom + nextWidth })
+}
 
-  chart.removeIndicator('candle_pane', 'MA')
+function syncIndicatorSeries(options: { allowAdd?: boolean } = {}): void {
+  if (!chart || !candleSeries) return
+  const allowAdd = options.allowAdd ?? true
+  const candleColors = resolveCandleColors(isStealth(), snapshot?.settings.colorScheme === 'global')
+  const stealth = isStealth()
+  const indLines = stealth
+    ? ['#b2b7c2', '#8b92a0', '#6b7280', '#4b5563']
+    : ['#f59e0b', '#2962ff', '#ab47bc', '#ec407a']
+  const maPeriods = [5, 10, 20, 60]
+  const syncVolume = (): void => {
+    if (!volumeSeries) return
+    const volumes = chartBars.map((bar, index) => ({
+      time: toChartTime(bar.timestamp),
+      value: bar.volume,
+      color:
+        (index > 0 ? bar.close >= chartBars[index - 1].close : bar.close >= bar.open)
+          ? withAlpha(candleColors.up, 0.5)
+          : withAlpha(candleColors.down, 0.5),
+    }))
+    volumeSeries.applyOptions({ visible: activeIndicators.has('VOL') })
+    volumeSeries.setData(volumes)
+  }
+  syncVolume()
+  applyVolumeScale(document.getElementById('kline-canvas')?.clientHeight ?? 0)
+
   if (activeIndicators.has('MA')) {
-    chart.createIndicator(
-      { name: 'MA', calcParams: [5, 10, 20, 60] },
-      true,
-      { id: 'candle_pane' }
+    maPeriods.forEach((period, index) => {
+      if (!maSeries.has(period)) {
+        const series = chart!.addSeries(
+          LineSeries,
+          {
+            color: indLines[index],
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+          },
+          0
+        )
+        maSeries.set(period, series)
+      }
+    })
+  } else {
+    for (const [period, series] of maSeries) {
+      chart.removeSeries(series)
+      maSeries.delete(period)
+    }
+  }
+
+  const closes = chartBars.map((bar) => bar.close)
+  const times = chartBars.map((bar) => toChartTime(bar.timestamp))
+  for (const [period, series] of maSeries) {
+    const values = calculateSMA(closes, period)
+    series.setData(
+      values.flatMap((value, index) =>
+        value === null ? [] : [{ time: times[index], value }]
+      )
     )
   }
 
-  for (const name of ['VOL', 'MACD', 'KDJ']) {
+  for (const name of ['MACD', 'KDJ']) {
     const existingPane = subPaneIds.get(name)
-    if (activeIndicators.has(name) && !existingPane) {
-      if (name !== 'VOL') {
-        syncIndicatorPaneVisibility()
+    const enabled = activeIndicators.has(name)
+    if (enabled && !existingPane && allowAdd) {
+      if (document.getElementById('kline-canvas')!.clientHeight < 430) {
         syncIndicatorButtons()
         continue
       }
-      const paneId = chart.createIndicator(name, false, {
-        height: 44,
-        minHeight: 28,
-        dragEnabled: true,
-      })
-      if (paneId) subPaneIds.set(name, paneId)
-    } else if (!activeIndicators.has(name) && existingPane) {
-      chart.removeIndicator(existingPane, name)
+      if (name === 'MACD') {
+        const pane = chart.addPane()
+        pane.setStretchFactor(0.18)
+        const paneIndex = pane.paneIndex()
+        const hist = chart.addSeries(HistogramSeries, {
+          priceScaleId: 'right',
+          base: 0,
+          priceLineVisible: false,
+          lastValueVisible: false,
+        }, paneIndex)
+        const dif = chart.addSeries(LineSeries, {
+          color: indLines[0],
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        }, paneIndex)
+        const dea = chart.addSeries(LineSeries, {
+          color: indLines[1],
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        }, paneIndex)
+        macdSeries = { hist, dif, dea }
+        subPaneIds.set(name, paneIndex)
+      } else {
+        const pane = chart.addPane()
+        pane.setStretchFactor(0.18)
+        const paneIndex = pane.paneIndex()
+        const k = chart.addSeries(LineSeries, {
+          color: indLines[0],
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        }, paneIndex)
+        const d = chart.addSeries(LineSeries, {
+          color: indLines[1],
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        }, paneIndex)
+        const j = chart.addSeries(LineSeries, {
+          color: indLines[2],
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        }, paneIndex)
+        kdjSeries = { k, d, j }
+        subPaneIds.set(name, paneIndex)
+      }
+    } else if (!enabled && existingPane) {
+      const series = name === 'MACD'
+        ? (macdSeries ? [macdSeries.hist, macdSeries.dif, macdSeries.dea] : [])
+        : (kdjSeries ? [kdjSeries.k, kdjSeries.d, kdjSeries.j] : [])
+      const paneCountBefore = chart.panes().length
+      for (const item of series) chart.removeSeries(item)
+      if (name === 'MACD') macdSeries = null
+      else kdjSeries = null
+      if (chart.panes().length < paneCountBefore) remapPaneIndexes(existingPane)
       subPaneIds.delete(name)
     }
   }
+
+  if (activeIndicators.has('MACD') && macdSeries) {
+    const macd = calculateMACD(closes)
+    macdSeries.hist.setData(
+      macd.map((point, index) => ({
+        time: times[index],
+        value: point.hist,
+        color:
+          point.hist >= 0
+            ? withAlpha(candleColors.up, 0.65)
+            : withAlpha(candleColors.down, 0.65),
+      }))
+    )
+    macdSeries.dif.setData(macd.map((point, index) => ({ time: times[index], value: point.dif })))
+    macdSeries.dea.setData(macd.map((point, index) => ({ time: times[index], value: point.dea })))
+  }
+  if (activeIndicators.has('KDJ') && kdjSeries) {
+    const kdj = calculateKDJ(chartBars)
+    kdjSeries.k.setData(kdj.map((point, index) => ({ time: times[index], value: point.k })))
+    kdjSeries.d.setData(kdj.map((point, index) => ({ time: times[index], value: point.d })))
+    kdjSeries.j.setData(kdj.map((point, index) => ({ time: times[index], value: point.j })))
+  }
+
+  chartPaneCount = Math.max(1, chart.panes().length)
+  syncPaneSizes()
   syncIndicatorButtons()
+}
+
+function syncIndicators(): void {
+  syncIndicatorSeries()
+  syncPaneSizes()
 }
 
 function renderIndicatorSummary(summary: IndicatorSummary): void {
@@ -1223,22 +1527,24 @@ async function loadChartData(force = false): Promise<void> {
     })
 
     ensureChart()
-    chart?.applyNewData(
-      payload.bars.map((b) => ({
-        timestamp: b.timestamp,
-        open: b.open,
-        high: b.high,
-        low: b.low,
-        close: b.close,
-        volume: b.volume,
-      }))
+    chartBars = payload.bars
+      .filter((bar) => Number.isFinite(bar.timestamp))
+      .sort((a, b) => a.timestamp - b.timestamp)
+    const candleColors = resolveCandleColors(
+      isStealth(),
+      snapshot?.settings.colorScheme === 'global'
     )
-    latestBarCount = payload.bars.length
-    if (chart) {
-      if (!chartDataReady) syncIndicators()
-      chartDataReady = true
-      prepareChartViewport()
-    }
+  const seenBars = new Set<number>()
+  chartBars = chartBars.filter((bar) => {
+    const time = toChartTime(bar.timestamp)
+    if (seenBars.has(time)) return false
+    seenBars.add(time)
+    return true
+  })
+  syncFlatBarColors(candleColors.flat, candleColors.up, candleColors.down)
+    chartDataReady = true
+    syncIndicators()
+    prepareChartViewport()
     chartHookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`
     renderIndicatorSummary(payload.summary)
     overlay.classList.add('hidden')
@@ -1285,6 +1591,9 @@ function setSurfaceTab(tab: 'watchlist' | 'chart' | 'global'): void {
     void loadChartData()
   } else if (tab === 'global') {
     setMainView('global')
+  } else if (window.innerWidth >= 760 && !isEditorSurface()) {
+    setMainView('chart')
+    void loadChartData()
   }
 }
 
@@ -1504,14 +1813,21 @@ function bindEvents(): void {
 
   document.getElementById('btn-chart-latest')!.addEventListener('click', () => {
     followLatestBar = true
-    chart?.scrollToRealTime(180)
+    chart?.timeScale().scrollToRealTime()
   })
 
   document.getElementById('btn-chart-reset')!.addEventListener('click', () => {
     const el = document.getElementById('kline-canvas')
     const width = el?.clientWidth ?? 520
-    chart?.setBarSpace(Math.max(2, Math.min(8, (width - 48) / 90)))
-    chart?.setOffsetRightDistance(44)
+    chart?.applyOptions({
+      timeScale: {
+        barSpacing: Math.max(2, Math.min(8, (width - 48) / 90)),
+        rightOffset: Math.max(2, Math.min(8, width / 220)),
+      },
+    })
+    chart?.priceScale('right').applyOptions({
+      autoScale: true,
+    })
     prepareChartViewport()
   })
 
@@ -1525,8 +1841,18 @@ function bindEvents(): void {
 
   window.addEventListener('beforeunload', () => {
     chartResizeObserver?.disconnect()
-    const el = document.getElementById('kline-canvas')
-    if (el) dispose(el)
+    chart?.remove()
+    chart = null
+    candleSeries = null
+    volumeSeries = null
+    chartBars = []
+    chartDataReady = false
+    chartColorKey = ''
+    chartPaneCount = 0
+    subPaneIds.clear()
+    maSeries.clear()
+    macdSeries = null
+    kdjSeries = null
   })
 }
 
@@ -1585,7 +1911,7 @@ async function bootstrap(): Promise<void> {
     renderAll()
     setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
     void loadCompanyProfile()
-    if (isEditorSurface()) await loadChartData()
+    if (isEditorSurface() || window.innerWidth >= 760) await loadChartData()
   } catch (err) {
     console.error('[finpulse] bootstrap failed', err instanceof Error ? err.stack || err.message : err)
     loading = false
