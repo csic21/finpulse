@@ -77,6 +77,8 @@
       <main id="pane-main" class="tv-main">
         <!-- 视图 A：专业 K 线看盘工作区 -->
         <section id="view-chart" class="tv-chart-view active">
+          <div class="tv-chart-workbench">
+            <div class="tv-chart-primary">
           <!-- 标的报价条 -->
           <div class="tv-quote-strip">
             <div class="tv-quote-left">
@@ -139,6 +141,14 @@
               <button class="tv-bar-btn active" data-ind="MACD">MACD</button>
               <button class="tv-bar-btn" data-ind="KDJ">KDJ</button>
             </div>
+
+            <div class="tv-chart-actions">
+              <button id="btn-chart-help" class="tv-icon-btn" type="button" title="查看图表操作说明" aria-label="查看图表操作说明">?</button>
+              <button id="btn-chart-latest" class="tv-btn-ghost" type="button" title="回到最新 K 线">回到最新</button>
+              <button id="btn-chart-reset" class="tv-icon-btn" type="button" title="重置缩放与位置" aria-label="重置缩放与位置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
+              </button>
+            </div>
           </div>
 
           <!-- 主 K 线画布 -->
@@ -152,6 +162,34 @@
 
           <!-- 底部技术指标摘要条（极简高密度一行，不占画布高度） -->
           <div id="indicator-summary" class="tv-tech-strip num"></div>
+
+          <div id="chart-help" class="tv-chart-help hidden">
+            <span><b>滚轮</b> 以光标为中心缩放</span>
+            <span><b>Shift + 滚轮</b> 左右平移</span>
+            <span><b>按住拖动</b> 平移时间轴</span>
+            <span><b>双击价格轴</b> 恢复自动区间</span>
+          </div>
+            </div>
+
+            <aside id="research-panel" class="tv-research" aria-label="公司资料">
+              <div class="tv-research-head">
+                <div class="tv-research-tabs" role="tablist" aria-label="公司资料视图">
+                  <button class="tv-research-tab active" data-research-tab="overview" role="tab" aria-selected="true">概览</button>
+                  <button class="tv-research-tab" data-research-tab="finance" role="tab" aria-selected="false">财务</button>
+                  <button class="tv-research-tab" data-research-tab="news" role="tab" aria-selected="false">资讯</button>
+                </div>
+                <button id="btn-research-collapse" class="tv-icon-btn" type="button" title="收起公司资料" aria-expanded="true" aria-controls="research-content">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+              </div>
+              <div id="research-content" class="tv-research-content">
+                <div id="research-body" class="tv-research-body">
+                  <div class="tv-research-loading"><span class="tv-spinner"></span><span>正在读取公司资料…</span></div>
+                </div>
+                <div id="research-meta" class="tv-research-meta"></div>
+              </div>
+            </aside>
+          </div>
         </section>
 
         <!-- 视图 B：全球大盘 & 黄金原油专业表格看板 -->

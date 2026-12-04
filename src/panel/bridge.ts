@@ -4,6 +4,7 @@ import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '..
 import { parseBoardDocument, serializeBoardDocument } from '../shared/board.ts'
 import type {
   BoardDocument,
+  CompanyProfile,
   Instrument,
   InstrumentSuggestion,
   KlineBar,
@@ -306,6 +307,38 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
         source: 'yahoo',
       }
       return payload as T
+    }
+
+    case 'finpulse.getCompany': {
+      const id = String(input?.id || previewState.watchlist.selectedId)
+      const inst =
+        previewState.watchlist.items.find((i) => i.id === id) ||
+        GLOBAL_INSTRUMENTS.find((i) => i.id === id) ||
+        previewState.watchlist.items[0]
+      const profile: CompanyProfile = {
+        id: inst.id,
+        code: inst.code,
+        name: inst.name,
+        market: inst.market,
+        currency: inst.currency,
+        profile: {
+          legalName: inst.name,
+          description: `${inst.name} · 本地预览数据`,
+          industry: null,
+          sector: null,
+          region: null,
+          address: null,
+          phone: null,
+          website: null,
+          employees: null,
+          listingDate: null,
+        },
+        fundamentals: null,
+        news: [],
+        updatedAt: Date.now(),
+        sources: { profile: null, fundamentals: null, news: [] },
+      }
+      return profile as T
     }
 
     case 'finpulse.addSymbol': {

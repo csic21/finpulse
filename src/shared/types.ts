@@ -50,6 +50,9 @@ export interface Quote {
   high: number
   low: number
   volume: number
+  marketCap?: number
+  trailingPE?: number
+  priceToBook?: number
   currency: string
   marketState: 'OPEN' | 'PRE' | 'POST' | 'CLOSED'
   updatedAt: number
@@ -119,4 +122,64 @@ export interface KlinePayload {
   bars: KlineBar[]
   summary: IndicatorSummary
   source: 'eastmoney' | 'yahoo' | 'tencent'
+}
+
+export interface ValuationMetric {
+  label: string
+  value: string
+  hint?: string
+}
+
+export interface CompanyProfile {
+  id: string
+  code: string
+  name: string
+  market: MarketType
+  currency: string
+  profile: {
+    legalName: string | null
+    description: string | null
+    industry: string | null
+    sector: string | null
+    region: string | null
+    address: string | null
+    phone: string | null
+    website: string | null
+    employees: number | null
+    listingDate: string | null
+  }
+  fundamentals: {
+    reportDate: string | null
+    reportLabel: string | null
+    currency: string
+    eps: number | null
+    epsTtm: number | null
+    bookValuePerShare: number | null
+    roe: number | null
+    revenueGrowth: number | null
+    profitGrowth: number | null
+    grossMargin: number | null
+    netMargin: number | null
+    debtToAsset: number | null
+    marketCap: number | null
+    peTtm: number | null
+    pbTtm: number | null
+    dividendYield: number | null
+    totalRevenue: number | null
+    netIncome: number | null
+    totalEquity: number | null
+  } | null
+  news: Array<{
+    title: string
+    summary: string | null
+    source: string
+    url: string
+    publishedAt: number | null
+  }>
+  updatedAt: number
+  sources: {
+    profile: 'eastmoney' | 'nasdaq' | null
+    fundamentals: 'eastmoney' | 'nasdaq' | 'tencent' | null
+    news: Array<'eastmoney' | 'nasdaq'>
+  }
 }

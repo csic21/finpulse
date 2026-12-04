@@ -2,6 +2,7 @@ import { dispose, init, type Chart } from 'klinecharts'
 import { BOARD_INTERVALS, DEFAULT_BOARD, resolveCandleColors } from '../shared/board.ts'
 import type {
   BoardDocument,
+  CompanyProfile,
   GlobalRegion,
   IndicatorSummary,
   Instrument,
@@ -10,6 +11,7 @@ import type {
   KlinePayload,
   MarketType,
   SnapshotPayload,
+  ValuationMetric,
 } from '../shared/types.ts'
 import { escapeHtml } from '../shared/html.ts'
 import {
@@ -71,7 +73,7 @@ let mainView: 'chart' | 'global' = 'chart'
 let surfaceTab: 'watchlist' | 'chart' | 'global' = 'watchlist'
 let activeFilter: 'ALL' | MarketType = 'ALL'
 let activeInterval: KlineInterval = '1d'
-const activeIndicators = new Set<string>(['MA', 'VOL', 'MACD'])
+const activeIndicators = new Set<string>(['MA', 'VOL'])
 let boardDocument: BoardDocumentSession | null = null
 let persistBoard = false
 let chartDataReady = false
@@ -86,6 +88,12 @@ let chartResizeFrame = 0
 let chartLayoutFrame = 0
 let latestBarCount = 0
 let followLatestBar = true
+let chartHookupKey = ''
+let companyProfile: CompanyProfile | null = null
+let companyLoading = false
+let companyRequestSeq = 0
+let activeResearchTab: 'overview' | 'finance' | 'news' = 'overview'
+let researchCollapsed = false
 
 function scheduleChartLayout(): void {
   if (chartLayoutFrame) cancelAnimationFrame(chartLayoutFrame)
@@ -103,21 +111,25 @@ function syncChartViewport(): void {
   if (!el || el.clientWidth < 1 || el.clientHeight < 1) return
   chart.resize()
   if (followLatestBar && latestBarCount > 0) {
-    requestAnimationFrame(() => chart?.scrollToDataIndex(latestBarCount - 1))
+    chart.scrollToRealTime()
   }
 }
 
 function prepareChartViewport(): void {
   if (!chart) return
+  const displayWidth =
+    chart.getSize('candle_pane')?.width ??
+    document.getElementById('kline-canvas')?.clientWidth ??
+    520
+  const compact = displayWidth < 600
+  const plotWidth = Math.max(120, displayWidth - 48)
   chart.setOffsetRightDistance(44)
-  chart.setMaxOffsetRightDistance(600)
+  chart.setMaxOffsetRightDistance(Math.max(600, plotWidth))
   chart.setMaxOffsetLeftDistance(160)
-  const plotWidth = Math.max(120, (document.getElementById('kline-canvas')?.clientWidth ?? 0) - 48)
   followLatestBar = true
-  chart.setBarSpace(Math.max(3, Math.min(8, plotWidth / 90)))
-  const subPaneHeight = window.innerWidth < 520 ? 56 : 64
+  chart.setBarSpace(Math.max(2, Math.min(8, plotWidth / 90)))
+  const subPaneHeight = compact ? 52 : 64
   for (const [name, paneId] of subPaneIds) {
-    if (name === 'KDJ' && window.innerWidth < 520) continue
     chart.setPaneOptions({ id: paneId, height: subPaneHeight })
   }
   scheduleChartLayout()
@@ -139,6 +151,265 @@ function fmtSigned(v: number | undefined, suffix = ''): string {
 function directionClass(changePercent: number | undefined): 'up' | 'down' | 'flat' {
   if (typeof changePercent !== 'number' || Math.abs(changePercent) < 0.005) return 'flat'
   return changePercent > 0 ? 'up' : 'down'
+}
+
+function formatRelativeTime(timestamp: number): string {
+  const diff = Math.max(0, Date.now() - timestamp)
+  const minutes = Math.floor(diff / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} 天前`
+  return new Date(timestamp).toLocaleDateString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+  })
+}
+
+function formatPublishedAt(timestamp: number): string {
+  return new Date(timestamp).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function reportLabel(profile: CompanyProfile): string {
+  return profile.fundamentals?.reportDate
+    ? `${profile.fundamentals.reportLabel || '最新报告期'} · ${profile.fundamentals.reportDate}`
+    : profile.fundamentals?.reportLabel || '最新报告期'
+}
+
+function escapeAttribute(value: string): string {
+  return escapeHtml(value).replace(/`/g, '&#96;').replace(/'/g, '&#39;')
+}
+
+function compactNumber(value: number | null | undefined, currency = ''): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+  if (abs >= 1_000_000_000_000) return `${sign}${(abs / 1_000_000_000_000).toFixed(2)}万亿`
+  if (abs >= 100_000_000) return `${sign}${(abs / 100_000_000).toFixed(2)}亿`
+  if (abs >= 10_000) return `${sign}${(abs / 10_000).toFixed(2)}万`
+  return `${sign}${abs.toLocaleString('zh-CN', { maximumFractionDigits: abs >= 1 ? 2 : 3 })}${currency}`
+}
+
+function ratio(value: number | null | undefined, suffix = '%'): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
+  return `${value.toFixed(2)}${suffix}`
+}
+
+function valuationCards(profile: CompanyProfile): ValuationMetric[] {
+  const f = profile.fundamentals
+  return [
+    { label: '总市值', value: compactNumber(f?.marketCap), hint: profile.currency },
+    {
+      label: 'PE-TTM',
+      value:
+        typeof f?.peTtm === 'number'
+          ? `${f.peTtm.toFixed(2)}x`
+          : '--',
+    },
+    {
+      label: 'PB',
+      value:
+        typeof f?.pbTtm === 'number'
+          ? `${f.pbTtm.toFixed(2)}x`
+          : typeof f?.marketCap === 'number' && typeof f.totalEquity === 'number' && f.totalEquity > 0
+            ? `${(f.marketCap / f.totalEquity).toFixed(2)}x`
+            : '--',
+    },
+    { label: 'ROE', value: ratio(f?.roe) },
+  ]
+}
+
+function financeRows(f: NonNullable<CompanyProfile['fundamentals']>): string {
+  const rows = [
+    ['营业收入', compactNumber(f.totalRevenue)],
+    ['营收同比', ratio(f.revenueGrowth)],
+    ['归母净利', compactNumber(f.netIncome)],
+    ['净利同比', ratio(f.profitGrowth)],
+    ['EPS', typeof f.eps === 'number' ? f.eps.toFixed(2) : '--'],
+    ['TTM EPS', typeof f.epsTtm === 'number' ? f.epsTtm.toFixed(2) : '--'],
+    ['每股净资产', typeof f.bookValuePerShare === 'number' ? f.bookValuePerShare.toFixed(2) : '--'],
+    ['毛利率', ratio(f.grossMargin)],
+    ['净利率', ratio(f.netMargin)],
+    ['资产负债率', ratio(f.debtToAsset)],
+    ['股息率', ratio(f.dividendYield)],
+  ]
+  return rows
+    .map(
+      ([label, value]) =>
+        `<tr><th scope="row">${escapeHtml(label)}</th><td class="num">${escapeHtml(value)}</td></tr>`
+    )
+    .join('')
+}
+
+function renderResearch(): void {
+  const panel = document.getElementById('research-panel')
+  const body = document.getElementById('research-body')
+  const meta = document.getElementById('research-meta')
+  if (!panel || !body || !meta) return
+
+  const inst = findInstrument(snapshot?.watchlist.selectedId || '')
+  const isEntity =
+    inst &&
+    (inst.market === 'CN' || inst.market === 'ETF' || inst.market === 'HK' || inst.market === 'US')
+  panel.classList.toggle('is-collapsed', researchCollapsed)
+  panel.classList.toggle('is-entity', Boolean(isEntity))
+  const collapseBtn = document.getElementById('btn-research-collapse')
+  collapseBtn?.setAttribute('aria-expanded', String(!researchCollapsed))
+
+  document.querySelectorAll<HTMLElement>('[data-research-tab]').forEach((button) => {
+    const active = button.dataset.researchTab === activeResearchTab
+    button.classList.toggle('active', active)
+    button.setAttribute('aria-selected', String(active))
+  })
+
+  if (!isEntity) {
+    body.innerHTML = `<div class="tv-research-empty">指数、商品与 ETF 暂无公司财务口径，可继续查看行情与图表。</div>`
+    meta.textContent = '市场资料'
+    return
+  }
+  if (companyLoading && !companyProfile) {
+    body.innerHTML = `<div class="tv-research-loading"><span class="tv-spinner"></span><span>正在读取公司资料…</span></div>`
+    meta.textContent = '估值与资讯同步中'
+    return
+  }
+  if (!companyProfile) {
+    body.innerHTML = `
+      <div class="tv-research-empty">
+        暂未取得 ${escapeHtml(inst.name)} 的公司资料。
+        <button id="btn-research-retry" class="tv-btn-ghost" type="button">重试</button>
+      </div>
+    `
+    meta.textContent = '数据暂不可用'
+    return
+  }
+
+  const profile = companyProfile
+  const fundamentals = profile.fundamentals
+  if (activeResearchTab === 'finance') {
+    body.innerHTML = fundamentals
+      ? `<div class="tv-finance-scroll" tabindex="0" role="region" aria-label="财务指标">
+          <table class="tv-finance-table">
+            <caption>财务摘要 · ${escapeHtml(reportLabel(profile))}</caption>
+            <thead>
+              <tr><th scope="col">指标</th><th scope="col">数值</th></tr>
+            </thead>
+            <tbody>
+              ${financeRows(fundamentals)}
+            </tbody>
+          </table>
+        </div>`
+      : `<div class="tv-research-empty">暂无可用的财务报表数据。</div>`
+  } else if (activeResearchTab === 'news') {
+    body.innerHTML = profile.news.length
+      ? `<ul class="tv-news-list">
+          ${profile.news
+            .map(
+              (item) => `<li class="tv-news-item">
+                <a class="tv-news-link" href="${escapeAttribute(item.url)}" target="_blank" rel="noopener noreferrer">
+                  <span class="tv-news-title">${escapeHtml(item.title)}</span>
+                  <span class="tv-news-meta">
+                    <span>${escapeHtml(item.source)}</span>
+                    ${item.publishedAt ? `<time datetime="${new Date(item.publishedAt).toISOString()}" title="${escapeHtml(formatPublishedAt(item.publishedAt))}">${formatRelativeTime(item.publishedAt)}</time>` : ''}
+                  </span>
+                </a>
+              </li>`
+            )
+            .join('')}
+        </ul>`
+      : `<div class="tv-research-empty">暂未检索到近期资讯或公告。</div>`
+  } else {
+    const valuation = valuationCards(profile).map(
+      (item) => `<div class="tv-valuation-cell">
+        <span class="tv-valuation-label">${escapeHtml(item.label)}</span>
+        <span class="tv-valuation-value num">${escapeHtml(item.value)}</span>
+        ${item.hint ? `<span class="tv-valuation-hint">${escapeHtml(item.hint)}</span>` : ''}
+      </div>`
+    ).join('')
+    const previewNews = profile.news.slice(0, 2)
+    body.innerHTML = `
+      <div class="tv-valuation-grid">${valuation}</div>
+      <div class="tv-company-copy">
+        <div class="tv-company-title-row">
+          <span class="tv-section-title">公司资料</span>
+          ${profile.profile.industry ? `<span class="tv-company-industry">${escapeHtml(profile.profile.industry)}</span>` : ''}
+        </div>
+        <p class="tv-company-description">${escapeHtml(profile.profile.description || '暂无公司简介，财务与资讯数据仍可查看。')}</p>
+        ${profile.profile.website ? `<a class="tv-company-site" href="${escapeAttribute(profile.profile.website)}" target="_blank" rel="noopener noreferrer">访问官网 ↗</a>` : ''}
+      </div>
+      ${
+        previewNews.length
+          ? `<div class="tv-company-news">
+              <div class="tv-section-title">最新动态</div>
+              ${previewNews
+                .map(
+                  (item) => `<a class="tv-company-news-item" href="${escapeAttribute(item.url)}" target="_blank" rel="noopener noreferrer">
+                    <span class="tv-company-news-title">${escapeHtml(item.title)}</span>
+                    <span class="tv-company-news-meta">${escapeHtml(item.source)}${item.publishedAt ? ` · ${formatRelativeTime(item.publishedAt)}` : ''}</span>
+                  </a>`
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+    `
+  }
+
+  const sourceLabel =
+    profile.sources.fundamentals === 'nasdaq'
+      ? 'Nasdaq'
+      : profile.sources.fundamentals === 'eastmoney'
+        ? '东方财富'
+        : profile.sources.fundamentals === 'tencent'
+          ? '腾讯行情'
+        : '公开数据'
+  meta.textContent = `${reportLabel(profile)} · ${profile.currency} · 来源 ${sourceLabel}`
+  document.getElementById('btn-research-retry')?.addEventListener('click', () => {
+    void loadCompanyProfile()
+  })
+}
+
+async function loadCompanyProfile(force = false): Promise<void> {
+  if (!snapshot) return
+  const inst = findInstrument(snapshot.watchlist.selectedId)
+  if (!inst || (inst.market !== 'CN' && inst.market !== 'ETF' && inst.market !== 'HK' && inst.market !== 'US')) {
+    companyProfile = null
+    companyLoading = false
+    renderResearch()
+    return
+  }
+  const seq = ++companyRequestSeq
+  companyLoading = true
+  if (force) companyProfile = null
+  renderResearch()
+  try {
+    const profile = await callWorker<CompanyProfile>('finpulse.getCompany', {
+      id: inst.id,
+      force,
+    })
+    if (seq !== companyRequestSeq) return
+    companyProfile = profile
+  } catch (err) {
+    if (seq !== companyRequestSeq) return
+    companyProfile = null
+    console.error(
+      '[finpulse] company profile load failed',
+      err instanceof Error ? err.stack || err.message : err
+    )
+  } finally {
+    if (seq === companyRequestSeq) {
+      companyLoading = false
+      renderResearch()
+    }
+  }
 }
 
 function findInstrument(id: string): Instrument | undefined {
@@ -309,12 +580,10 @@ function renderWatchlist(): void {
       const dir = directionClass(q?.changePercent)
       const isSelected = snapshot!.watchlist.selectedId === inst.id
       const isPinned = snapshot!.watchlist.pinnedIds.includes(inst.id)
-      const changeText = q
-        ? `${fmtSigned(q.change)} · ${fmtSigned(q.changePercent, '%')}`
-        : '等待行情'
+      const changeText = q ? `现价 · ${MARKET_LABELS[inst.market]}` : '等待行情'
 
       return `
-        <article class="tv-stock-card ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}">
+        <article class="tv-stock-card ${isSelected ? 'selected' : ''}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}" tabindex="0" role="button" aria-label="${escapeHtml(`${inst.name} ${inst.code}`)}">
           <div class="tv-stock-main">
             <div class="tv-wl-info">
               <div class="tv-wl-name-line">
@@ -334,7 +603,7 @@ function renderWatchlist(): void {
           </div>
 
           <div class="tv-stock-foot">
-            <span class="tv-stock-change num is-${dir}">${changeText}</span>
+            <span class="tv-stock-change num">${changeText}</span>
             <div class="tv-stock-actions">
               <button class="tv-op-btn ${isPinned ? 'pinned' : ''}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? '取消底部钉选' : '钉选到底部状态栏'}">${ICON_PIN}</button>
               <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
@@ -344,6 +613,8 @@ function renderWatchlist(): void {
       `
     })
     .join('')
+
+  requestAnimationFrame(syncChartViewport)
 }
 
 function hideSearchSuggestions(): void {
@@ -510,6 +781,7 @@ function renderAll(): void {
   renderQuoteHeader()
   renderWatchlist()
   renderGlobal()
+  renderResearch()
   renderFooter()
 }
 
@@ -673,6 +945,19 @@ function observeChartSize(el: HTMLElement): void {
 function bindChartFollowReset(el: HTMLElement): void {
   el.addEventListener(
     'wheel',
+    (event) => {
+      if (!chart || !event.shiftKey) return
+      const distance = event.deltaY || event.deltaX
+      if (distance === 0) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      followLatestBar = false
+      chart.scrollByDistance(-distance)
+    },
+    { capture: true, passive: false }
+  )
+  el.addEventListener(
+    'wheel',
     () => {
       followLatestBar = false
     },
@@ -750,21 +1035,34 @@ function renderIndicatorSummary(summary: IndicatorSummary): void {
       <span class="tv-tech-badge ${trendCls}">${escapeHtml(summary.trendLabel)}</span>
       <span class="tv-tech-nums">5:${summary.ma5 ? fmtPrice(summary.ma5) : '--'} / 20:${summary.ma20 ? fmtPrice(summary.ma20) : '--'}</span>
     </div>
-    <div class="tv-tech-item">
-      <span class="tv-tech-label">MACD</span>
-      <span class="tv-tech-badge ${macdCls}">${macdLabel}</span>
-      <span class="tv-tech-nums">${summary.macd ? `DIF ${summary.macd.dif.toFixed(2)}  DEA ${summary.macd.dea.toFixed(2)}` : '--'}</span>
-    </div>
-    <div class="tv-tech-item">
-      <span class="tv-tech-label">KDJ</span>
-      <span class="tv-tech-badge ${kdjCls}">${kdjLabel}</span>
-      <span class="tv-tech-nums">${summary.kdj ? `K ${summary.kdj.k.toFixed(1)}  D ${summary.kdj.d.toFixed(1)}  J ${summary.kdj.j.toFixed(1)}` : '--'}</span>
-    </div>
+    ${
+      activeIndicators.has('MACD')
+        ? `<div class="tv-tech-item">
+            <span class="tv-tech-label">MACD</span>
+            <span class="tv-tech-badge ${macdCls}">${macdLabel}</span>
+            <span class="tv-tech-nums">${summary.macd ? `DIF ${summary.macd.dif.toFixed(2)}  DEA ${summary.macd.dea.toFixed(2)}` : '--'}</span>
+          </div>`
+        : ''
+    }
+    ${
+      activeIndicators.has('KDJ')
+        ? `<div class="tv-tech-item">
+            <span class="tv-tech-label">KDJ</span>
+            <span class="tv-tech-badge ${kdjCls}">${kdjLabel}</span>
+            <span class="tv-tech-nums">${summary.kdj ? `K ${summary.kdj.k.toFixed(1)}  D ${summary.kdj.d.toFixed(1)}  J ${summary.kdj.j.toFixed(1)}` : '--'}</span>
+          </div>`
+        : ''
+    }
   `
 }
 
 async function loadChartData(force = false): Promise<void> {
   if (!snapshot) return
+  const hookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`
+  if (!force && chartDataReady && hookupKey === chartHookupKey) {
+    scheduleChartLayout()
+    return
+  }
   ensureChart()
   const overlay = document.getElementById('chart-loading')!
   overlay.classList.remove('hidden')
@@ -794,6 +1092,7 @@ async function loadChartData(force = false): Promise<void> {
       chartDataReady = true
       prepareChartViewport()
     }
+    chartHookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`
     renderIndicatorSummary(payload.summary)
     overlay.classList.add('hidden')
   } catch (err) {
@@ -844,8 +1143,10 @@ function setSurfaceTab(tab: 'watchlist' | 'chart' | 'global'): void {
 
 async function selectInstrument(id: string): Promise<void> {
   snapshot = await callWorker<SnapshotPayload>('finpulse.selectSymbol', { id })
+  companyProfile = null
   writeBoardState()
   renderAll()
+  void loadCompanyProfile()
   if (isEditorSurface() || window.innerWidth < 760) {
     setSurfaceTab('chart')
   } else {
@@ -862,7 +1163,9 @@ function bindEvents(): void {
 
   document.querySelectorAll('.tv-m-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      setSurfaceTab(btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global')
+      const next = btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global'
+      setSurfaceTab(next)
+      if (next === 'chart' && !companyProfile && !companyLoading) void loadCompanyProfile()
     })
   })
 
@@ -944,6 +1247,14 @@ function bindEvents(): void {
     }
   })
 
+  document.getElementById('watchlist-rows')!.addEventListener('keydown', (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('.tv-stock-card')
+    if (row && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      void selectInstrument(row.getAttribute('data-id')!)
+    }
+  })
+
   document.getElementById('global-groups')!.addEventListener('click', (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-global-id]')
     if (row) void selectInstrument(row.getAttribute('data-global-id')!)
@@ -986,6 +1297,7 @@ function bindEvents(): void {
       snapshot = await callWorker<SnapshotPayload>('finpulse.refreshNow')
       renderAll()
       if (mainView === 'chart') await loadChartData(true)
+      void loadCompanyProfile(true)
     } finally {
       setTimeout(() => btn.classList.remove('spinning'), 300)
     }
@@ -1014,6 +1326,43 @@ function bindEvents(): void {
     btn.classList.toggle('active', activeIndicators.has(ind))
     if (chartDataReady) syncIndicators()
     writeBoardState()
+  })
+
+  document.querySelector('.tv-research-tabs')?.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-research-tab]')
+    if (!button) return
+    const tab = button.dataset.researchTab as 'overview' | 'finance' | 'news'
+    if (!tab) return
+    if (tab === activeResearchTab) {
+      researchCollapsed = !researchCollapsed
+    } else {
+      activeResearchTab = tab
+      researchCollapsed = false
+    }
+    renderResearch()
+  })
+
+  document.getElementById('btn-research-collapse')!.addEventListener('click', () => {
+    researchCollapsed = !researchCollapsed
+    renderResearch()
+    scheduleChartLayout()
+  })
+
+  document.getElementById('btn-chart-help')!.addEventListener('click', () => {
+    document.getElementById('chart-help')!.classList.toggle('hidden')
+  })
+
+  document.getElementById('btn-chart-latest')!.addEventListener('click', () => {
+    followLatestBar = true
+    chart?.scrollToRealTime(180)
+  })
+
+  document.getElementById('btn-chart-reset')!.addEventListener('click', () => {
+    const el = document.getElementById('kline-canvas')
+    const width = el?.clientWidth ?? 520
+    chart?.setBarSpace(Math.max(2, Math.min(8, (width - 48) / 90)))
+    chart?.setOffsetRightDistance(44)
+    prepareChartViewport()
   })
 
   window.addEventListener('resize', () => {
@@ -1055,6 +1404,7 @@ async function bootstrap(): Promise<void> {
   })
   onWorkerQuotes((fresh) => {
     if (snapshot && fresh.lastUpdatedAt < snapshot.lastUpdatedAt) return
+    const selectedChanged = snapshot?.watchlist.selectedId !== fresh.watchlist.selectedId
     snapshot = fresh
     loading = false
     if (boardDocument?.value.selectedId && boardDocument.value.selectedId !== fresh.watchlist.selectedId) {
@@ -1069,6 +1419,10 @@ async function bootstrap(): Promise<void> {
         .catch(() => undefined)
       return
     }
+    if (selectedChanged) {
+      companyProfile = null
+      void loadCompanyProfile()
+    }
     renderAll()
   })
 
@@ -1080,6 +1434,7 @@ async function bootstrap(): Promise<void> {
     loading = false
     renderAll()
     setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
+    void loadCompanyProfile()
     if (isEditorSurface()) await loadChartData()
   } catch (err) {
     console.error('[finpulse] bootstrap failed', err instanceof Error ? err.stack || err.message : err)

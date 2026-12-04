@@ -401,6 +401,12 @@ test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
     'pane-main',
     'view-chart',
     'view-global',
+    'research-panel',
+    'research-body',
+    'research-meta',
+    'btn-chart-help',
+    'btn-chart-latest',
+    'btn-chart-reset',
   ]
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`))
 })

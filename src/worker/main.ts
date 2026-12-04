@@ -18,6 +18,7 @@ import type {
 } from '../shared/types.ts'
 import { fetchKlineBars } from './providers/klines.ts'
 import { fetchAllQuotes } from './providers/quotes.ts'
+import { fetchCompanyProfile } from './providers/profile.ts'
 import { buildStatusBars, rotatePinnedIds, type StatusBarPayload } from './statusBar.ts'
 
 /** 轻量 Orca Worker API 兼容接口声明 */
@@ -329,6 +330,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       source,
     }
     return payload
+  })
+
+  registerHandler('finpulse.getCompany', async (input) => {
+    const id = String(input.id || watchlistState.selectedId)
+    const inst = findInstrument(id)
+    if (!inst) throw new Error(`Unknown instrument: ${id}`)
+    return await fetchCompanyProfile(inst)
   })
 
   registerHandler('finpulse.addSymbol', async (input) => {
