@@ -1,4 +1,8 @@
 import type { Instrument, KlineBar, KlineInterval } from '../../shared/types.ts'
+import {
+  filterLatestTradingDay,
+  resolveMarketTimeZone,
+} from '../../shared/session.ts'
 
 const FETCH_TIMEOUT_MS = 10000
 const USER_AGENT =
@@ -11,6 +15,7 @@ interface CacheEntry {
 }
 
 const klineCache = new Map<string, CacheEntry>()
+const INTRADAY_INTERVALS = new Set<KlineInterval>(['5m', '15m', '60m'])
 
 function getCacheTtlMs(interval: KlineInterval): number {
   if (interval === '5m') return 15_000
@@ -244,6 +249,10 @@ export async function fetchKlineBars(
   if (bars.length === 0 && inst.market === 'US' && interval === '1d') {
     bars = await fetchTencentUsKline(inst)
     source = 'tencent'
+  }
+
+  if (INTRADAY_INTERVALS.has(interval) && bars.length > 0) {
+    bars = filterLatestTradingDay(bars, resolveMarketTimeZone(inst))
   }
 
   if (bars.length > 0) {

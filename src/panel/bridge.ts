@@ -1,6 +1,7 @@
 import { DEFAULT_WATCHLIST, GLOBAL_INSTRUMENTS, parseUserSymbol } from '../shared/catalog.ts'
 import { summarizeIndicators } from '../shared/indicators.ts'
 import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '../shared/search.ts'
+import { filterLatestTradingDay, resolveMarketTimeZone } from '../shared/session.ts'
 import { parseBoardDocument, serializeBoardDocument } from '../shared/board.ts'
 import type {
   BoardDocument,
@@ -264,7 +265,9 @@ function buildMockBars(
     })
   }
 
-  return bars
+  return interval === '5m' || interval === '15m' || interval === '60m'
+    ? filterLatestTradingDay(bars, resolveMarketTimeZone(inst))
+    : bars
 }
 
 export async function callWorker<T>(method: string, input?: Record<string, unknown>): Promise<T> {

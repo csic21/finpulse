@@ -26,6 +26,11 @@ import {
   buildStatusBars,
   rotatePinnedIds,
 } from '../src/worker/statusBar.ts'
+import {
+  filterLatestTradingDay,
+  resolveMarketTimeZone,
+  sessionDateKey,
+} from '../src/shared/session.ts'
 
 test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指数', () => {
   const cn = parseUserSymbol('600519')
@@ -402,6 +407,91 @@ test('图表为主图保留可操作空间并按高度收起副图', () => {
   assert.match(page, /resolveSubPaneHeight/)
   assert.match(page, /reservedForMain = 140/)
   assert.match(page, /syncIndicatorPaneVisibility/)
+})
+
+test('分钟线只保留最新交易日，并按交易所时区判断日期', () => {
+  const cnInstrument = {
+    id: 'CN:sh600519',
+    code: '600519',
+    name: '贵州茅台',
+    market: 'CN',
+    yahooSymbol: '600519.SS',
+    currency: 'CNY',
+  }
+  const createBar = (timestamp) => ({
+    timestamp,
+    open: 1,
+    high: 2,
+    low: 1,
+    close: 2,
+    volume: 100,
+  })
+  const cnBars = [
+    createBar(Date.parse('2026-12-04T14:55:00+08:00')),
+    createBar(Date.parse('2026-12-07T09:35:00+08:00')),
+    createBar(Date.parse('2026-12-07T09:40:00+08:00')),
+  ]
+  assert.equal(resolveMarketTimeZone(cnInstrument), 'Asia/Shanghai')
+  assert.equal(sessionDateKey(cnBars[1].timestamp, 'Asia/Shanghai'), '2026-12-07')
+  assert.deepEqual(
+    filterLatestTradingDay(cnBars, resolveMarketTimeZone(cnInstrument)).map(
+      (bar) => sessionDateKey(bar.timestamp, 'Asia/Shanghai')
+    ),
+    ['2026-12-07', '2026-12-07']
+  )
+
+  const usInstrument = {
+    id: 'US:NVDA',
+    code: 'NVDA',
+    name: '英伟达',
+    market: 'US',
+    yahooSymbol: 'NVDA',
+    currency: 'USD',
+  }
+  const usBars = [
+    createBar(Date.parse('2026-12-03T18:00:00Z')),
+    createBar(Date.parse('2026-12-04T15:00:00Z')),
+    createBar(Date.parse('2026-12-05T01:00:00Z')),
+  ]
+  assert.equal(resolveMarketTimeZone(usInstrument), 'America/New_York')
+  assert.equal(
+    sessionDateKey(usBars[2].timestamp, resolveMarketTimeZone(usInstrument)),
+    '2026-12-04'
+  )
+  assert.equal(
+    filterLatestTradingDay(usBars, resolveMarketTimeZone(usInstrument)).length,
+    2
+  )
+
+  const usBarsInBeijingTime = [
+    createBar(Date.parse('2026-12-04T10:00:00+08:00')),
+    createBar(Date.parse('2026-12-05T04:00:00+08:00')),
+    createBar(Date.parse('2026-12-05T04:05:00+08:00')),
+  ]
+  assert.deepEqual(
+    filterLatestTradingDay(
+      usBarsInBeijingTime,
+      resolveMarketTimeZone(usInstrument)
+    ).map((bar) => sessionDateKey(bar.timestamp, 'America/New_York')),
+    ['2026-12-04', '2026-12-04']
+  )
+
+  const hsi = {
+    id: 'IDX:^HSI',
+    code: 'HSI',
+    name: '恒生指数',
+    market: 'INDEX',
+    yahooSymbol: '^HSI',
+    currency: 'HKD',
+  }
+  assert.equal(resolveMarketTimeZone(hsi), 'Asia/Hong_Kong')
+
+  const provider = readFileSync(
+    new URL('../src/worker/providers/klines.ts', import.meta.url),
+    'utf8'
+  )
+  assert.match(provider, /INTRADAY_INTERVALS\.has\(interval\)/)
+  assert.match(provider, /filterLatestTradingDay\(bars, resolveMarketTimeZone\(inst\)\)/)
 })
 
 test('主图滚轮以光标为中心缩放，横向滚轮平移时间轴', () => {
