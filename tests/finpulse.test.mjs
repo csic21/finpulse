@@ -161,6 +161,25 @@ test('A 股云图是独立页签，不再放在全球页内', () => {
   assert.doesNotMatch(globalRender, /renderAShareBoardSection/)
 })
 
+test('A 股云图使用稳定格网，并在页签切回时复用已加载数据', () => {
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../panel/styles.css', import.meta.url), 'utf8')
+  const worker = readFileSync(new URL('../src/worker/main.ts', import.meta.url), 'utf8')
+
+  assert.match(page, /tv-cloud-stocks is-grid/)
+  assert.match(page, /--cloud-cols/)
+  assert.match(page, /boardLastLoadedAt > 60_000/)
+  assert.match(page, /boardPreviewsReady/)
+  assert.doesNotMatch(page, /setInterval\([\s\S]*loadAShareBoards/)
+  assert.match(css, /\.tv-cloud-stocks\.is-grid/)
+  assert.match(css, /grid-auto-rows: minmax\(22px, 1fr\)/)
+  const boardHandler = worker.slice(
+    worker.indexOf("registerHandler('finpulse.getAShareBoard'"),
+    worker.indexOf("registerHandler('finpulse.getBoardKline'")
+  )
+  assert.doesNotMatch(boardHandler, /fetchKlineBars/)
+})
+
 test('MA / MACD / KDJ 技术指标与趋势摘要计算正确', () => {
   const closes = Array.from({ length: 80 }, (_, i) => 100 + i * 0.8)
   const sma5 = calculateSMA(closes, 5)

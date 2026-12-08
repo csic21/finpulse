@@ -1633,6 +1633,28 @@ body {
   overflow: hidden;
 }
 
+.tv-cloud-stocks.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cloud-cols, 2), minmax(0, 1fr));
+  grid-auto-rows: minmax(22px, 1fr);
+  gap: 1px;
+  padding: 1px;
+}
+
+.tv-cloud-stocks.is-grid .tv-cloud-stock {
+  position: relative;
+  inset: auto;
+  min-height: 0;
+}
+
+.tv-cloud-stocks.is-grid .tv-cloud-stock.is-lead {
+  z-index: 1;
+}
+
+.tv-cloud-stocks.is-grid .tv-cloud-stock.is-lead span {
+  font-size: 10.5px;
+}
+
 .tv-cloud-group.has-fallback .tv-cloud-stocks {
   display: none;
 }

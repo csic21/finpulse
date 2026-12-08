@@ -978,7 +978,7 @@ function renderAShareBoardSection(): string {
     activeBoard ||
     !boards.length ||
     boardPreviewsReady ||
-    [...boardStockPreviews.keys()].length >= Math.min(6, boards.length)
+    [...boardStockPreviews.keys()].length >= Math.min(12, boards.length)
   const showLoading = boards.length > 0 && !previewReady && !activeBoard
   return `
     <section class="tv-board-section" aria-labelledby="ashare-board-title">
@@ -1072,7 +1072,7 @@ function renderAShareBoardSection(): string {
 
 function boardCloudHtml(boards: AShareBoard[]): string {
   if (boards.length === 0) return ''
-  const maxGroups = 12
+  const maxGroups = 6
   const visibleBoards = [...boards]
     .sort((a, b) => b.amount - a.amount)
     .slice(0, maxGroups)
@@ -1080,7 +1080,7 @@ function boardCloudHtml(boards: AShareBoard[]): string {
     visibleBoards.map((board) => ({
       id: board.code,
       label: board.name,
-      value: Math.max(20, board.amount / 1e9),
+      value: Math.log1p(Math.max(1, board.amount) / 1e8),
     }))
   )
     .map((tile) => {
@@ -1140,35 +1140,21 @@ function stockPreviewTilesHtml(
   groupHeight: number
 ): string {
   const area = groupWidth * groupHeight
-  const targetCells = Math.max(2, Math.round(area / 240))
-  const limit =
-    area > 2600 ? 10 : area > 1500 ? 7 : area > 700 ? 5 : area > 300 ? Math.min(4, targetCells) : 2
+  const limit = area > 2600 ? 10 : area > 1500 ? 8 : area > 700 ? 6 : 4
   const topStocks = [...stocks].sort((a, b) => b.amount - a.amount).slice(0, limit)
-  const maxStockAmount = Math.max(...topStocks.map((stock) => stock.amount), 1)
-  const minValue = maxStockAmount * 0.4
-  const tiles = layoutTreemap(
-    topStocks.map((stock) => ({
-      id: stock.code,
-      label: stock.name,
-      value: Math.max(minValue, stock.amount),
-      changePercent: stock.changePercent,
-    }))
-  )
-  const density = groupWidth > 34 && groupHeight > 30 ? 'is-roomy' : 'is-tight'
+  const columns = groupWidth > 38 ? 2 : groupWidth > 24 ? 3 : 2
+  if (topStocks.length === 0) return ''
   return `
-    <div class="tv-cloud-stocks ${density}">
-      ${tiles
-        .filter((tile) => tile.width * groupWidth >= 190 && tile.height * groupHeight >= 170)
-        .map((tile) => {
-          const stock = topStocks.find((item) => item.code === tile.id)!
+    <div class="tv-cloud-stocks is-grid" style="--cloud-cols:${columns}">
+      ${topStocks
+        .map((stock, index) => {
           const dir = directionClass(stock.changePercent)
-          const micro = tile.width < 11 || tile.height < 8
-          const tiny = !micro && (tile.width < 17 || tile.height < 14)
           const strength = Math.min(94, 52 + Math.abs(stock.changePercent) * 7)
+          const leadSpan = index === 0 && columns === 2 && topStocks.length >= 6 ? 2 : 0
           return `<button
             type="button"
-            class="tv-cloud-stock is-${dir} ${micro ? 'is-micro' : ''} ${tiny ? 'is-tiny' : ''}"
-            style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%;--heat-strength:${strength}%"
+            class="tv-cloud-stock is-${dir} ${leadSpan ? 'is-lead' : ''}"
+            ${leadSpan ? `style="grid-column:span ${leadSpan};--heat-strength:${strength}%"` : `style="--heat-strength:${strength}%"`}
             data-board-stock="${escapeHtml(stock.code)}"
             title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, '%')} · 成交额 ${fmtCompact(stock.amount)}`)}"
           >
@@ -1315,7 +1301,7 @@ async function loadAShareBoards(force = false): Promise<void> {
     if (seq !== boardRequestSeq) return
     boardData = payload
     boardLastLoadedAt = Date.now()
-    boardPreviewsReady = boardStockPreviews.size >= Math.min(6, payload.boards.length)
+    boardPreviewsReady = boardStockPreviews.size >= Math.min(12, payload.boards.length)
     if (mainView === 'sectors') void loadBoardPreviews(payload.boards)
     if (activeBoard) {
       const fresh = payload.boards.find((board) => board.code === activeBoard!.code)
@@ -1335,7 +1321,7 @@ async function loadAShareBoards(force = false): Promise<void> {
 async function loadBoardPreviews(boards: AShareBoard[]): Promise<void> {
   const targets = [...boards]
     .sort((a, b) => b.amount - a.amount)
-    .slice(0, 6)
+    .slice(0, 12)
     .filter((board) => !boardStockPreviews.has(board.code) && !boardStockPreviewInFlight.has(board.code))
   if (targets.length === 0) return
 
@@ -1357,7 +1343,7 @@ async function loadBoardPreviews(boards: AShareBoard[]): Promise<void> {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker))
-  boardPreviewsReady = boardStockPreviews.size >= Math.min(6, boards.length)
+  boardPreviewsReady = boardStockPreviews.size >= Math.min(12, boards.length)
   if (mainView === 'sectors' && !activeBoard) renderSectors()
 }
 

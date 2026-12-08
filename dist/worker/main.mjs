@@ -2470,23 +2470,7 @@ async function activate(orca) {
 		return await fetchAShareBoards(Boolean(input.force), lastGoodBoards ?? void 0);
 	});
 	registerHandler("finpulse.getAShareBoard", async (input) => {
-		const code = String(input.code || "");
-		const payload = await fetchAShareBoardStocks(code, Boolean(input.force));
-		if (input.includeBars !== true) return payload;
-		const inst = {
-			id: `BK:${code.slice(2)}`,
-			code,
-			name: payload.board.name,
-			market: "CN",
-			eastmoneySecId: `90.${code}`,
-			yahooSymbol: code,
-			currency: "CNY"
-		};
-		try {
-			const { bars } = await fetchKlineBars(inst, "1d", false);
-			if (bars.length > 0) payload.bars = bars;
-		} catch {}
-		return payload;
+		return await fetchAShareBoardStocks(String(input.code || ""), Boolean(input.force));
 	});
 	registerHandler("finpulse.getBoardKline", async (input) => {
 		const code = String(input.code || "");
