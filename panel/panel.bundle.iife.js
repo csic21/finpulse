@@ -10886,7 +10886,7 @@
 		const preview = boardStockPreviews.get(board.code);
 		const dir = directionClass(board.changePercent);
 		const stocks = preview && preview.length > 0 ? preview : null;
-		const inner = stocks && width > 14 && height > 14 ? stockPreviewTilesHtml(stocks, width, height) : "";
+		const inner = stocks && width > 14 && height > 14 ? stockPreviewTilesHtml(stocks, width, height) : stocks && width > 8 && height > 8 ? `<div class="tv-cloud-more">${stocks.length} 只</div>` : "";
 		const showHeader = width >= 14 && height >= 9;
 		return `
     <div

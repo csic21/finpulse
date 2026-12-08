@@ -1721,6 +1721,16 @@ body {
   font-size: 12px;
 }
 
+.tv-cloud-more {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--tv-text-muted);
+  font-size: 9px;
+}
+
 .tv-cloud-stock.is-tiny b {
   display: none;
 }
