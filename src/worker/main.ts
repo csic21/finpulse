@@ -387,6 +387,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   registerHandler('finpulse.getAShareBoard', async (input) => {
     const code = String(input.code || '')
     const payload = await fetchAShareBoardStocks(code, Boolean(input.force))
+    if (input.includeBars !== true) return payload
     const inst: Instrument = {
       id: `BK:${code.slice(2)}`,
       code,

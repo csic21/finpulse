@@ -209,7 +209,7 @@ async function loadBoardStocks(
   code: string,
   knownBoard?: AShareBoard
 ): Promise<AShareBoardPayload> {
-  const rows = await fetchEastmoneyRows(`b:${code}`, 120)
+      const rows = await fetchEastmoneyRows(`b:${code}`, 500)
   const stocks = rows
     .map(parseStock)
     .filter((stock): stock is AShareBoardStock => Boolean(stock))

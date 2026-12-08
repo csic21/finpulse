@@ -2076,7 +2076,7 @@ function setAShareBoardsPersistence(persistence) {
 	persistBoards = persistence;
 }
 async function loadBoardStocks(code, knownBoard) {
-	const stocks = (await fetchEastmoneyRows(`b:${code}`, 120)).map(parseStock).filter((stock) => Boolean(stock));
+	const stocks = (await fetchEastmoneyRows(`b:${code}`, 500)).map(parseStock).filter((stock) => Boolean(stock));
 	if (stocks.length === 0) throw new Error(`No constituents returned for ${code}`);
 	const cachedBoard = boardCache?.value.boards.find((board) => board.code === code);
 	const boardSummary = knownBoard || cachedBoard;
@@ -2472,6 +2472,7 @@ async function activate(orca) {
 	registerHandler("finpulse.getAShareBoard", async (input) => {
 		const code = String(input.code || "");
 		const payload = await fetchAShareBoardStocks(code, Boolean(input.force));
+		if (input.includeBars !== true) return payload;
 		const inst = {
 			id: `BK:${code.slice(2)}`,
 			code,

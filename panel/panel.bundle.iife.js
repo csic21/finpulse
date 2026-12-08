@@ -10139,6 +10139,8 @@
 	let boardDataLoading = false;
 	let boardDataError = "";
 	let boardRequestSeq = 0;
+	let boardLastLoadedAt = 0;
+	let boardPreviewsReady = false;
 	let activeBoard = null;
 	let activeBoardData = null;
 	let activeBoardLoading = false;
@@ -10804,7 +10806,9 @@
 	function renderAShareBoardSection() {
 		const stealth = isStealth();
 		const boards = boardData?.boards ?? [];
-		const boardHeat = boardTreemapHtml(boards);
+		activeBoard && boardTreemapHtml(boards);
+		const previewReady = activeBoard || !boards.length || boardPreviewsReady || [...boardStockPreviews.keys()].length >= Math.min(6, boards.length);
+		const showLoading = boards.length > 0 && !previewReady && !activeBoard;
 		return `
     <section class="tv-board-section" aria-labelledby="ashare-board-title">
       <div class="tv-board-head">
@@ -10829,8 +10833,8 @@
         </div>
       </div>
       <div class="tv-board-heat-wrap">
-        ${activeBoard ? `<div class="tv-board-heat-shell is-blurred" data-board-heat>${boardHeat}</div>` : `<div class="tv-board-heat-shell tv-board-cloud" data-board-heat>
-                ${boardCloudHtml(boards)}
+        ${activeBoard ? "" : `<div class="tv-board-heat-shell tv-board-cloud" data-board-heat>
+                ${previewReady ? boardCloudHtml(boards) : "<div class=\"tv-board-skeleton\"></div>"}
               </div>`}
         ${activeBoard ? `<div class="tv-board-drawer" role="region" aria-label="${escapeHtml(activeBoard.name)} 板块成分股">
                 <div class="tv-board-drawer-head">
@@ -10861,23 +10865,19 @@
                   ${activeBoardLoading ? "<span class=\"tv-spinner\"></span><span>正在加载成分股行情…</span>" : activeBoardError ? `<span class="is-down">${escapeHtml(activeBoardError)}</span>` : activeBoardData ? `<span>显示成交额前 ${Math.min(5, activeBoardData.stocks.length)} 只，共 ${activeBoardData.stocks.length} 只成分股 · 点击方块进入个股 K 线</span>` : ""}
                 </div>
               </div>` : ""}
-        ${boardDataLoading && boards.length === 0 ? "<div class=\"tv-board-loading\"><span class=\"tv-spinner\"></span><span>正在同步 A 股板块行情…</span></div>" : boardDataError && boards.length === 0 ? `<div class="tv-board-error">板块行情加载失败：${escapeHtml(boardDataError)} <button type="button" data-board-retry>重试</button></div>` : ""}
+        ${showLoading ? "<div class=\"tv-board-loading\"><span class=\"tv-spinner\"></span><span>正在加载板块成分股…</span></div>" : boardDataLoading && boards.length === 0 ? "<div class=\"tv-board-loading\"><span class=\"tv-spinner\"></span><span>正在同步 A 股板块行情…</span></div>" : boardDataError && boards.length === 0 ? `<div class="tv-board-error">板块行情加载失败：${escapeHtml(boardDataError)} <button type="button" data-board-retry>重试</button></div>` : ""}
       </div>
     </section>
   `;
 	}
 	function boardCloudHtml(boards) {
 		if (boards.length === 0) return "";
-		const maxGroups = 14;
+		const maxGroups = 12;
 		const visibleBoards = [...boards].sort((a, b) => b.amount - a.amount).slice(0, maxGroups);
-		const totalAmount = visibleBoards.reduce((sum, board) => sum + Math.max(1, board.amount), 0);
 		return layoutTreemap(visibleBoards.map((board) => ({
-			board,
-			basis: Math.max(84, Math.min(440, Math.round(board.amount / totalAmount * 1e3)))
-		})).map((group) => ({
-			id: group.board.code,
-			label: group.board.name,
-			value: group.basis
+			id: board.code,
+			label: board.name,
+			value: Math.max(20, board.amount / 1e9)
 		}))).map((tile) => {
 			return boardCloudGroupHtml(visibleBoards.find((item) => item.code === tile.id), tile.x, tile.y, tile.width, tile.height);
 		}).join("");
@@ -10886,34 +10886,54 @@
 		const preview = boardStockPreviews.get(board.code);
 		const dir = directionClass(board.changePercent);
 		const stocks = preview && preview.length > 0 ? preview : null;
-		const inner = stocks && width > 9 && height > 9 ? stockPreviewTilesHtml(stocks, width, height) : "";
+		const inner = stocks && width > 14 && height > 14 ? stockPreviewTilesHtml(stocks, width, height) : "";
+		const showHeader = width >= 14 && height >= 9;
 		return `
-    <div class="tv-cloud-group is-${dir}" style="left:${x}%;top:${y}%;width:${width}%;height:${height}%">
-      <button type="button" class="tv-cloud-group-head" data-board-id="${escapeHtml(board.code)}" title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, "%")} · 成交额 ${fmtCompact(board.amount)}`)}">
+    <div
+      class="tv-cloud-group is-${dir} ${!stocks && width >= 20 && height >= 16 ? "has-fallback" : ""}"
+      style="left:${x}%;top:${y}%;width:${width}%;height:${height}%"
+      data-cloud-board="${escapeHtml(board.code)}"
+      data-cloud-x="${x}"
+      data-cloud-y="${y}"
+      data-cloud-width="${width}"
+      data-cloud-height="${height}"
+    >
+      <button type="button" class="tv-cloud-group-head ${showHeader ? "" : "is-inline"}" data-board-id="${escapeHtml(board.code)}" title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, "%")} · 成交额 ${fmtCompact(board.amount)}`)}">
         <span class="tv-cloud-group-name">${escapeHtml(board.name)}</span>
         <span class="tv-cloud-group-pct">${fmtSigned(board.changePercent, "%")}</span>
       </button>
       ${inner}
+      ${(!stocks || !inner) && width >= 20 && height >= 16 ? `<div class="tv-cloud-fallback">
+              <span>${fmtCompact(board.amount)}</span>
+              <b>${fmtSigned(board.changePercent, "%")}</b>
+            </div>` : ""}
     </div>
   `;
 	}
 	function stockPreviewTilesHtml(stocks, groupWidth, groupHeight) {
-		const limit = groupWidth > 28 && groupHeight > 24 ? 5 : 3;
+		const area = groupWidth * groupHeight;
+		const targetCells = Math.max(2, Math.round(area / 240));
+		const limit = area > 2600 ? 10 : area > 1500 ? 7 : area > 700 ? 5 : area > 300 ? Math.min(4, targetCells) : 2;
 		const topStocks = [...stocks].sort((a, b) => b.amount - a.amount).slice(0, limit);
+		const minValue = Math.max(...topStocks.map((stock) => stock.amount), 1) * .4;
 		const tiles = layoutTreemap(topStocks.map((stock) => ({
 			id: stock.code,
 			label: stock.name,
-			value: Math.max(1, stock.amount),
+			value: Math.max(minValue, stock.amount),
 			changePercent: stock.changePercent
 		})));
 		return `
     <div class="tv-cloud-stocks ${groupWidth > 34 && groupHeight > 30 ? "is-roomy" : "is-tight"}">
-      ${tiles.map((tile) => {
+      ${tiles.filter((tile) => tile.width * groupWidth >= 190 && tile.height * groupHeight >= 170).map((tile) => {
 			const stock = topStocks.find((item) => item.code === tile.id);
+			const dir = directionClass(stock.changePercent);
+			const micro = tile.width < 11 || tile.height < 8;
+			const tiny = !micro && (tile.width < 17 || tile.height < 14);
+			const strength = Math.min(94, 52 + Math.abs(stock.changePercent) * 7);
 			return `<button
             type="button"
-            class="tv-cloud-stock is-${directionClass(stock.changePercent)}"
-            style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+            class="tv-cloud-stock is-${dir} ${micro ? "is-micro" : ""} ${tiny ? "is-tiny" : ""}"
+            style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%;--heat-strength:${strength}%"
             data-board-stock="${escapeHtml(stock.code)}"
             title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, "%")} · 成交额 ${fmtCompact(stock.amount)}`)}"
           >
@@ -11006,6 +11026,7 @@
 	}
 	async function loadAShareBoards(force = false) {
 		if (boardDataLoading) return;
+		if (!force && boardData && Date.now() - boardLastLoadedAt < 6e4) return;
 		const seq = ++boardRequestSeq;
 		boardDataLoading = true;
 		boardDataError = "";
@@ -11014,7 +11035,9 @@
 			const payload = await callWorker("finpulse.getAShareBoards", { force });
 			if (seq !== boardRequestSeq) return;
 			boardData = payload;
-			loadBoardPreviews(payload.boards);
+			boardLastLoadedAt = Date.now();
+			boardPreviewsReady = boardStockPreviews.size >= Math.min(6, payload.boards.length);
+			if (mainView === "sectors") loadBoardPreviews(payload.boards);
 			if (activeBoard) {
 				const fresh = payload.boards.find((board) => board.code === activeBoard.code);
 				if (fresh) activeBoard = fresh;
@@ -11030,7 +11053,7 @@
 		}
 	}
 	async function loadBoardPreviews(boards) {
-		const targets = [...boards].sort((a, b) => b.amount - a.amount).slice(0, 14).filter((board) => !boardStockPreviews.has(board.code) && !boardStockPreviewInFlight.has(board.code));
+		const targets = [...boards].sort((a, b) => b.amount - a.amount).slice(0, 6).filter((board) => !boardStockPreviews.has(board.code) && !boardStockPreviewInFlight.has(board.code));
 		if (targets.length === 0) return;
 		let cursor = 0;
 		const worker = async () => {
@@ -11039,14 +11062,15 @@
 				boardStockPreviewInFlight.add(board.code);
 				try {
 					const payload = await callWorker("finpulse.getAShareBoard", { code: board.code });
-					boardStockPreviews.set(board.code, payload.stocks ?? []);
-					if (mainView === "sectors" && !activeBoard) renderSectors();
+					boardStockPreviews.set(board.code, (payload.stocks ?? []).slice(0, 40));
 				} catch {} finally {
 					boardStockPreviewInFlight.delete(board.code);
 				}
 			}
 		};
 		await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker));
+		boardPreviewsReady = boardStockPreviews.size >= Math.min(6, boards.length);
+		if (mainView === "sectors" && !activeBoard) renderSectors();
 	}
 	async function openAShareBoard(code) {
 		if (!boardData) return;
@@ -11804,7 +11828,10 @@
 			setMainView("sectors");
 			renderSectors();
 			if (!boardData && !boardDataLoading) loadAShareBoards();
-			else if (activeBoard && !activeBoardData && !activeBoardLoading) openAShareBoard(activeBoard.code);
+			else if (boardData) {
+				if (Date.now() - boardLastLoadedAt > 6e4) loadAShareBoards();
+				else if (!boardPreviewsReady && !activeBoard) loadBoardPreviews(boardData.boards);
+			} else if (activeBoard && !activeBoardData && !activeBoardLoading) openAShareBoard(activeBoard.code);
 		} else if (window.innerWidth >= 760 && !isEditorSurface()) {
 			setMainView("chart");
 			loadChartData();
@@ -12138,8 +12165,10 @@
 				companyProfile = null;
 				if (!fresh.watchlist.selectedId.startsWith("BK:")) loadCompanyProfile();
 			}
-			renderAll();
-			if (mainView === "sectors") loadAShareBoards();
+			if (mainView === "sectors") {
+				renderWatchlist();
+				renderFooter();
+			} else renderAll();
 		});
 		loading = true;
 		applySurfaceMode();
@@ -12149,7 +12178,6 @@
 			loading = false;
 			renderAll();
 			setSurfaceTab(isEditorSurface() ? "chart" : "watchlist");
-			loadAShareBoards();
 			if (!(snapshot?.watchlist.selectedId ?? "").startsWith("BK:")) loadCompanyProfile();
 			if (isEditorSurface() || window.innerWidth >= 760) await loadChartData();
 		} catch (err) {
