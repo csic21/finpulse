@@ -4,6 +4,9 @@ import { dedupeSuggestions, searchInstruments, suggestionToInstrument } from '..
 import { filterLatestTradingDay, resolveMarketTimeZone } from '../shared/session.ts'
 import { parseBoardDocument, serializeBoardDocument } from '../shared/board.ts'
 import type {
+  AShareBoard,
+  AShareBoardPayload,
+  AShareBoardsPayload,
   BoardDocument,
   CompanyProfile,
   Instrument,
@@ -135,6 +138,18 @@ function buildMockQuotes(): Record<string, Quote> {
     'IDX:^FTSE': [8312.4, -0.15],
     'IDX:^VIX': [13.85, -3.42],
     'IDX:DX-Y.NYB': [106.12, 0.18],
+    'CN:sh688981': [122.48, 6.12],
+    'CN:sh688256': [1010.66, 0.56],
+    'CN:sz002371': [416.8, 2.88],
+    'CN:sh603501': [137.25, 3.47],
+    'CN:sh688012': [286.4, 4.05],
+    'CN:sz002049': [82.36, 2.14],
+    'CN:sh688396': [51.82, 1.83],
+    'CN:sz300661': [96.45, 3.92],
+    'CN:sz002475': [48.62, 4.21],
+    'CN:sh600584': [43.18, 3.56],
+    'CN:sz000725': [4.67, 2.41],
+    'CN:sh601138': [62.35, 5.18],
   }
 
   const all = [...previewState.watchlist.items, ...GLOBAL_INSTRUMENTS]
@@ -162,6 +177,217 @@ function buildMockQuotes(): Record<string, Quote> {
     }
   }
   return out
+}
+
+const PREVIEW_BOARD_SEEDS: Array<{
+  board: AShareBoard
+  stocks: Array<{ code: string; name: string; market: number; price: number; changePercent: number; amount: number }>
+}> = [
+  {
+    board: {
+      code: 'BK1201',
+      name: '电子',
+      price: 10395.53,
+      changePercent: 2.94,
+      volume: 61541068,
+      amount: 209813992942,
+      turnoverRate: 1.65,
+      netInflow: 2655587328,
+    },
+    stocks: [
+      { code: '002475', name: '立讯精密', market: 0, price: 48.62, changePercent: 4.21, amount: 6821000000 },
+      { code: '600584', name: '长电科技', market: 1, price: 43.18, changePercent: 3.56, amount: 4510000000 },
+      { code: '000725', name: '京东方A', market: 0, price: 4.67, changePercent: 2.41, amount: 3360000000 },
+      { code: '601138', name: '工业富联', market: 1, price: 62.35, changePercent: 5.18, amount: 9140000000 },
+      { code: '002241', name: '歌尔股份', market: 0, price: 27.84, changePercent: 3.02, amount: 3180000000 },
+      { code: '300433', name: '蓝思科技', market: 0, price: 29.63, changePercent: 2.76, amount: 2760000000 },
+      { code: '688981', name: '中芯国际', market: 1, price: 122.48, changePercent: 6.12, amount: 10540000000 },
+      { code: '000100', name: 'TCL科技', market: 0, price: 4.52, changePercent: 1.57, amount: 1980000000 },
+    ],
+  },
+  {
+    board: {
+      code: 'BK1036',
+      name: '半导体',
+      price: 2146.9,
+      changePercent: 3.18,
+      volume: 17989685,
+      amount: 116104659505,
+      turnoverRate: 1.9,
+      netInflow: 2453124608,
+    },
+    stocks: [
+      { code: '688981', name: '中芯国际', market: 1, price: 122.48, changePercent: 6.12, amount: 10540000000 },
+      { code: '688256', name: '寒武纪', market: 1, price: 1010.66, changePercent: 0.56, amount: 5546000000 },
+      { code: '002371', name: '北方华创', market: 0, price: 416.8, changePercent: 2.88, amount: 4620000000 },
+      { code: '603501', name: '韦尔股份', market: 1, price: 137.25, changePercent: 3.47, amount: 3860000000 },
+      { code: '688012', name: '中微公司', market: 1, price: 286.4, changePercent: 4.05, amount: 3580000000 },
+      { code: '002049', name: '紫光国微', market: 0, price: 82.36, changePercent: 2.14, amount: 2450000000 },
+      { code: '688396', name: '华润微', market: 1, price: 51.82, changePercent: 1.83, amount: 1280000000 },
+      { code: '300661', name: '圣邦股份', market: 0, price: 96.45, changePercent: 3.92, amount: 1860000000 },
+    ],
+  },
+  {
+    board: {
+      code: 'BK1207',
+      name: '计算机',
+      price: 7131.76,
+      changePercent: 2.08,
+      volume: 60490168,
+      amount: 98063515895,
+      turnoverRate: 2.92,
+      netInflow: -1144764672,
+    },
+    stocks: [
+      { code: '002261', name: '拓维信息', market: 0, price: 34.41, changePercent: 4.27, amount: 7250000000 },
+      { code: '600570', name: '恒生电子', market: 1, price: 22.88, changePercent: 1.69, amount: 977000000 },
+      { code: '300033', name: '同花顺', market: 0, price: 201.67, changePercent: 1.34, amount: 732000000 },
+      { code: '688111', name: '金山办公', market: 1, price: 318.6, changePercent: 2.46, amount: 1960000000 },
+      { code: '300454', name: '深信服', market: 0, price: 129.38, changePercent: -1.3, amount: 753000000 },
+      { code: '002230', name: '科大讯飞', market: 0, price: 56.74, changePercent: 3.15, amount: 3180000000 },
+      { code: '600588', name: '用友网络', market: 1, price: 14.82, changePercent: 1.44, amount: 618000000 },
+      { code: '688507', name: '索辰科技', market: 1, price: 190.72, changePercent: 7.45, amount: 998000000 },
+    ],
+  },
+  {
+    board: {
+      code: 'BK1205',
+      name: '机械设备',
+      price: 3893.3,
+      changePercent: 3.23,
+      volume: 39295570,
+      amount: 69383900811,
+      turnoverRate: 1.23,
+      netInflow: 3471803648,
+    },
+    stocks: [
+      { code: '600031', name: '三一重工', market: 1, price: 20.36, changePercent: 2.17, amount: 2860000000 },
+      { code: '000425', name: '徐工机械', market: 0, price: 10.28, changePercent: 3.29, amount: 1970000000 },
+      { code: '300124', name: '汇川技术', market: 0, price: 68.12, changePercent: 4.16, amount: 3250000000 },
+      { code: '688041', name: '海光信息', market: 1, price: 213.5, changePercent: 5.02, amount: 5820000000 },
+      { code: '002008', name: '大族激光', market: 0, price: 37.92, changePercent: 2.83, amount: 1620000000 },
+      { code: '601766', name: '中国中车', market: 1, price: 7.52, changePercent: 1.08, amount: 1450000000 },
+      { code: '300450', name: '先导智能', market: 0, price: 34.15, changePercent: 3.74, amount: 1180000000 },
+      { code: '601100', name: '恒立液压', market: 1, price: 78.4, changePercent: 2.05, amount: 968000000 },
+    ],
+  },
+  {
+    board: {
+      code: 'BK1215',
+      name: '通信',
+      price: 6194.12,
+      changePercent: 2.43,
+      volume: 18895614,
+      amount: 62316992426,
+      turnoverRate: 1.04,
+      netInflow: 1175681792,
+    },
+    stocks: [
+      { code: '000063', name: '中兴通讯', market: 0, price: 37.86, changePercent: 3.21, amount: 2460000000 },
+      { code: '600941', name: '中国移动', market: 1, price: 108.4, changePercent: 0.62, amount: 1820000000 },
+      { code: '601728', name: '中国电信', market: 1, price: 7.12, changePercent: 0.85, amount: 1120000000 },
+      { code: '002281', name: '光迅科技', market: 0, price: 62.35, changePercent: 5.68, amount: 2180000000 },
+      { code: '300308', name: '中际旭创', market: 0, price: 186.7, changePercent: 6.42, amount: 6120000000 },
+      { code: '300502', name: '新易盛', market: 0, price: 128.42, changePercent: 4.77, amount: 4050000000 },
+      { code: '600050', name: '中国联通', market: 1, price: 5.42, changePercent: 1.12, amount: 968000000 },
+      { code: '600498', name: '烽火通信', market: 1, price: 23.18, changePercent: 2.34, amount: 745000000 },
+    ],
+  },
+  {
+    board: {
+      code: 'BK0478',
+      name: '有色金属',
+      price: 20932.44,
+      changePercent: 4.05,
+      volume: 30260874,
+      amount: 47797920212,
+      turnoverRate: 1.33,
+      netInflow: 3671218688,
+    },
+    stocks: [
+      { code: '601899', name: '紫金矿业', market: 1, price: 28.64, changePercent: 4.82, amount: 5360000000 },
+      { code: '002460', name: '赣锋锂业', market: 0, price: 42.18, changePercent: 3.16, amount: 2180000000 },
+      { code: '603799', name: '华友钴业', market: 1, price: 58.24, changePercent: 5.27, amount: 2960000000 },
+      { code: '600547', name: '山东黄金', market: 1, price: 39.26, changePercent: 6.08, amount: 2540000000 },
+      { code: '600988', name: '赤峰黄金', market: 1, price: 26.52, changePercent: 5.84, amount: 1860000000 },
+      { code: '002466', name: '天齐锂业', market: 0, price: 42.85, changePercent: 2.66, amount: 1620000000 },
+      { code: '000630', name: '铜陵有色', market: 0, price: 4.62, changePercent: 2.92, amount: 1240000000 },
+      { code: '601600', name: '中国铝业', market: 1, price: 8.74, changePercent: 3.51, amount: 1960000000 },
+    ],
+  },
+]
+
+function buildPreviewBoardsPayload(): AShareBoardsPayload {
+  return {
+    boards: PREVIEW_BOARD_SEEDS.map((item) => item.board),
+    updatedAt: Date.now(),
+    source: 'eastmoney',
+  }
+}
+
+function buildPreviewBoardPayload(code: string): AShareBoardPayload {
+  const seed = PREVIEW_BOARD_SEEDS.find((item) => item.board.code === code) || PREVIEW_BOARD_SEEDS[0]
+  const boardInstrument: Instrument = {
+    id: `BK:${seed.board.code.slice(2)}`,
+    code: seed.board.code,
+    name: seed.board.name,
+    market: 'CN',
+    eastmoneySecId: `90.${seed.board.code}`,
+    yahooSymbol: seed.board.code,
+    currency: 'CNY',
+  }
+  return {
+    board: seed.board,
+    bars: buildMockBars(boardInstrument, undefined, '1d'),
+    stocks: seed.stocks.map((stock) => ({
+      code: stock.code,
+      name: stock.name,
+      secId: `${stock.market}.${stock.code}`,
+      price: stock.price,
+      changePercent: stock.changePercent,
+      volume: Math.round(stock.amount / Math.max(stock.price, 0.01)),
+      amount: stock.amount,
+      turnoverRate: 1.2,
+    })),
+    updatedAt: Date.now(),
+    source: 'eastmoney',
+  }
+}
+
+function buildPreviewBoardInstrument(id: string): Instrument | null {
+  const stockMatch = id.match(/^CN:(sh|sz)(\d{6})$/)
+  if (stockMatch) {
+    for (const seed of PREVIEW_BOARD_SEEDS) {
+      const stock = seed.stocks.find((item) => item.code === stockMatch[2])
+      if (!stock) continue
+      const prefix = stockMatch[1]
+      return {
+        id,
+        code: stock.code,
+        name: stock.name,
+        market: 'CN',
+        tencentSymbol: `${prefix}${stock.code}`,
+        eastmoneySecId: `${prefix === 'sh' ? 1 : 0}.${stock.code}`,
+        yahooSymbol: `${stock.code}${prefix === 'sh' ? '.SS' : '.SZ'}`,
+        currency: 'CNY',
+      }
+    }
+  }
+  const boardMatch = id.match(/^BK:(\d+)$/)
+  if (boardMatch) {
+    const seed = PREVIEW_BOARD_SEEDS.find((item) => item.board.code === `BK${boardMatch[1]}`)
+    if (!seed) return null
+    return {
+      id,
+      code: seed.board.code,
+      name: seed.board.name,
+      market: 'CN',
+      eastmoneySecId: `90.${seed.board.code}`,
+      yahooSymbol: seed.board.code,
+      currency: 'CNY',
+    }
+  }
+  return null
 }
 
 const INTERVAL_MS: Record<KlineInterval, number> = {
@@ -297,11 +523,73 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
     case 'finpulse.getKline': {
       const id = String(input?.id || previewState.watchlist.selectedId)
       const interval = (String(input?.interval || '1d') as KlineInterval)
+      const boardInstrument = buildPreviewBoardInstrument(id)
+      if (boardInstrument) {
+        const bars = buildMockBars(boardInstrument, undefined, interval)
+        const payload: KlinePayload = {
+          instrument: boardInstrument,
+          interval,
+          bars,
+          summary: summarizeIndicators(bars),
+          source: 'yahoo',
+        }
+        return payload as T
+      }
       const inst: Instrument =
         previewState.watchlist.items.find((i) => i.id === id) ||
         GLOBAL_INSTRUMENTS.find((i) => i.id === id) ||
         previewState.watchlist.items[0]
       const bars = buildMockBars(inst, previewState.quotes[inst.id], interval)
+      const payload: KlinePayload = {
+        instrument: inst,
+        interval,
+        bars,
+        summary: summarizeIndicators(bars),
+        source: 'yahoo',
+      }
+      return payload as T
+    }
+
+    case 'finpulse.getAShareBoards':
+      return buildPreviewBoardsPayload() as T
+
+    case 'finpulse.getAShareBoard':
+      return buildPreviewBoardPayload(String(input?.code || 'BK1201')) as T
+
+    case 'finpulse.getBoardKline': {
+      const code = String(input?.code || 'BK1201')
+      const interval = String(input?.interval || '1d') as KlineInterval
+      const boardPayload = buildPreviewBoardPayload(code)
+      const inst: Instrument = {
+        id: `BK:${code.replace(/^BK/i, '')}`,
+        code,
+        name: boardPayload.board.name,
+        market: 'CN',
+        eastmoneySecId: `90.${code}`,
+        yahooSymbol: code,
+        currency: 'CNY',
+      }
+      const bars = buildMockBars(inst, undefined, interval)
+      previewState.quotes[inst.id] = {
+        id: inst.id,
+        code: inst.code,
+        name: inst.name,
+        market: 'CN',
+        price: boardPayload.board.price,
+        prevClose: boardPayload.board.price / (1 + boardPayload.board.changePercent / 100),
+        change:
+          boardPayload.board.price -
+          boardPayload.board.price / (1 + boardPayload.board.changePercent / 100),
+        changePercent: boardPayload.board.changePercent,
+        open: boardPayload.board.price,
+        high: boardPayload.board.price,
+        low: boardPayload.board.price,
+        volume: boardPayload.board.volume,
+        currency: 'CNY',
+        marketState: 'CLOSED',
+        updatedAt: Date.now(),
+        source: 'fallback',
+      }
       const payload: KlinePayload = {
         instrument: inst,
         interval,
@@ -345,13 +633,17 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
     }
 
     case 'finpulse.addSymbol': {
-      const parsed = parseUserSymbol(String(input?.symbol || ''))
+      const parsed = parseUserSymbol(
+        String(input?.symbol || ''),
+        typeof input?.name === 'string' ? input.name : undefined
+      )
       if (!parsed) throw new Error('无法识别的代码格式')
       if (!previewState.watchlist.items.some((i) => i.id === parsed.id)) {
         previewState.watchlist.items.unshift(parsed)
         previewState.watchlist.selectedId = parsed.id
         previewState.quotes = buildMockQuotes()
       }
+      previewState.watchlist.selectedId = parsed.id
       return structuredClone(previewState) as T
     }
 
@@ -391,7 +683,18 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
     }
 
     case 'finpulse.selectSymbol': {
-      previewState.watchlist.selectedId = String(input?.id || previewState.watchlist.selectedId)
+      const id = String(input?.id || previewState.watchlist.selectedId)
+      if (id.startsWith('CN:')) {
+        const instrument = buildPreviewBoardInstrument(id)
+        if (instrument) {
+          if (!previewState.watchlist.items.some((item) => item.id === id)) {
+            previewState.watchlist.items = [instrument, ...previewState.watchlist.items]
+          }
+          const seededQuote = buildMockQuotes()[id]
+          if (seededQuote) previewState.quotes[id] = seededQuote
+        }
+      }
+      previewState.watchlist.selectedId = id
       return structuredClone(previewState) as T
     }
 

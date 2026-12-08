@@ -798,27 +798,33 @@ function filterLatestTradingDay(bars, timeZone) {
 	return ordered.filter((bar) => sessionDateKey(bar.timestamp, timeZone) === latestDate);
 }
 // src/worker/providers/klines.ts
-const FETCH_TIMEOUT_MS$2 = 1e4;
-const USER_AGENT$2 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const FETCH_TIMEOUT_MS$3 = 1e4;
+const USER_AGENT$3 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 const klineCache = /* @__PURE__ */ new Map();
 const INTRADAY_INTERVALS = /* @__PURE__ */ new Set([
 	"5m",
 	"15m",
 	"60m"
 ]);
+/** 把非标准板块代码映射到东方财富 secid，便于直接分析行业指数/板块走势。 */
+function resolveEastmoneyKlineSecId(inst) {
+	if (inst.eastmoneySecId) return inst.eastmoneySecId;
+	const boardCode = inst.id.match(/^BK:(\d+)$/)?.[1] ?? inst.code.match(/^BK\d+$/i)?.[0];
+	return boardCode ? `90.${boardCode}` : void 0;
+}
 function getCacheTtlMs(interval) {
 	if (interval === "5m") return 15e3;
 	if (interval === "15m") return 3e4;
 	if (interval === "60m") return 6e4;
 	return 18e4;
 }
-async function fetchWithTimeout$2(url) {
+async function fetchWithTimeout$3(url) {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$2);
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$3);
 	try {
 		return await fetch(url, {
 			signal: controller.signal,
-			headers: { "User-Agent": USER_AGENT$2 }
+			headers: { "User-Agent": USER_AGENT$3 }
 		});
 	} finally {
 		clearTimeout(timer);
@@ -842,9 +848,10 @@ const YAHOO_RANGE = {
 };
 /** 东方财富 A 股历史 K 线（前复权，精准支持分钟/日/周/月） */
 async function fetchEastmoneyKline(inst, interval) {
-	if (!inst.eastmoneySecId) return [];
+	const secId = resolveEastmoneyKlineSecId(inst);
+	if (!secId) return [];
 	const klt = EASTMONEY_KLT[interval];
-	const res = await fetchWithTimeout$2(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${encodeURIComponent(inst.eastmoneySecId)}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=${klt}&fqt=1&end=20500101&lmt=260`);
+	const res = await fetchWithTimeout$3(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${encodeURIComponent(secId)}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=${klt}&fqt=1&end=20500101&lmt=260`);
 	if (!res.ok) throw new Error(`Eastmoney kline HTTP ${res.status}`);
 	const lines = (await res.json())?.data?.klines;
 	if (!Array.isArray(lines) || lines.length === 0) return [];
@@ -877,7 +884,7 @@ async function fetchYahooKline(inst, interval) {
 	const params = `range=${YAHOO_RANGE[interval]}&interval=${interval}`;
 	let res = null;
 	for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
-		const candidate = await fetchWithTimeout$2(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
+		const candidate = await fetchWithTimeout$3(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
 		if (candidate.ok) {
 			res = candidate;
 			break;
@@ -912,7 +919,7 @@ async function fetchYahooKline(inst, interval) {
 async function fetchTencentUsKline(inst) {
 	if (inst.market !== "US") return [];
 	const symbol = `us${inst.yahooSymbol.replace(/-/g, ".")}`;
-	const res = await fetchWithTimeout$2(`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=${encodeURIComponent(`${symbol},day,,,260,qfq`)}`);
+	const res = await fetchWithTimeout$3(`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=${encodeURIComponent(`${symbol},day,,,260,qfq`)}`);
 	if (!res.ok) throw new Error(`Tencent US kline HTTP ${res.status}`);
 	const json = await res.json();
 	const entry = Object.values(json.data ?? {})[0];
@@ -948,7 +955,7 @@ async function fetchKlineBars(inst, interval, forceRefresh = false) {
 	};
 	let bars = [];
 	let source = "yahoo";
-	if (inst.eastmoneySecId) try {
+	if (resolveEastmoneyKlineSecId(inst)) try {
 		bars = await fetchEastmoneyKline(inst, interval);
 		if (bars.length > 0) source = "eastmoney";
 	} catch {}
@@ -972,17 +979,17 @@ async function fetchKlineBars(inst, interval, forceRefresh = false) {
 	};
 }
 // src/worker/providers/quotes.ts
-const FETCH_TIMEOUT_MS$1 = 8e3;
-const USER_AGENT$1 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
-async function fetchWithTimeout$1(url, init = {}) {
+const FETCH_TIMEOUT_MS$2 = 8e3;
+const USER_AGENT$2 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+async function fetchWithTimeout$2(url, init = {}) {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$1);
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$2);
 	try {
 		return await fetch(url, {
 			...init,
 			signal: controller.signal,
 			headers: {
-				"User-Agent": USER_AGENT$1,
+				"User-Agent": USER_AGENT$2,
 				...init.headers || {}
 			}
 		});
@@ -1033,7 +1040,7 @@ async function fetchTencentQuotes(instruments) {
 	const valid = instruments.filter((i) => i.tencentSymbol);
 	if (valid.length === 0) return {};
 	const symbols = valid.map((i) => i.tencentSymbol).join(",");
-	const res = await fetchWithTimeout$1(`https://qt.gtimg.cn/q=${encodeURIComponent(symbols)}`);
+	const res = await fetchWithTimeout$2(`https://qt.gtimg.cn/q=${encodeURIComponent(symbols)}`);
 	if (!res.ok) throw new Error(`Tencent quote HTTP ${res.status}`);
 	const buf = await res.arrayBuffer();
 	let text;
@@ -1095,7 +1102,7 @@ async function fetchYahooSingleQuote(inst) {
 	const params = "range=1d&interval=5m";
 	let res = null;
 	for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
-		const candidate = await fetchWithTimeout$1(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
+		const candidate = await fetchWithTimeout$2(`https://${host}/v8/finance/chart/${encodeURIComponent(inst.yahooSymbol)}?${params}`);
 		if (candidate.ok) {
 			res = candidate;
 			break;
@@ -1140,7 +1147,7 @@ async function fetchTencentUsQuotes(instruments) {
 		symbols.push(symbol);
 		symbolToInstrument.set(symbol.toLowerCase(), inst);
 	}
-	const res = await fetchWithTimeout$1(`https://qt.gtimg.cn/q=${symbols.join(",")}`);
+	const res = await fetchWithTimeout$2(`https://qt.gtimg.cn/q=${symbols.join(",")}`);
 	if (!res.ok) throw new Error(`Tencent US quote HTTP ${res.status}`);
 	const buf = await res.arrayBuffer();
 	let text;
@@ -1264,9 +1271,9 @@ async function fetchAllQuotes(instruments) {
 	return quotes;
 }
 // src/worker/providers/profile.ts
-const FETCH_TIMEOUT_MS = 8e3;
+const FETCH_TIMEOUT_MS$1 = 8e3;
 const MAX_NEWS = 6;
-const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const USER_AGENT$1 = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 const cache = /* @__PURE__ */ new Map();
 function asObject(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
@@ -1752,14 +1759,14 @@ function hkSecuCode(instrument) {
 	if (!digits) return null;
 	return `${digits.padStart(5, "0").slice(-5)}.HK`;
 }
-async function fetchWithTimeout(url, headers) {
+async function fetchWithTimeout$1(url, headers) {
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS$1);
 	try {
 		const response = await fetch(url, {
 			signal: controller.signal,
 			headers: {
-				"User-Agent": USER_AGENT,
+				"User-Agent": USER_AGENT$1,
 				Accept: "application/json, text/plain, */*",
 				...headers
 			}
@@ -1772,7 +1779,7 @@ async function fetchWithTimeout(url, headers) {
 	}
 }
 async function fetchJson(url, referer) {
-	const response = await fetchWithTimeout(url, { Referer: referer });
+	const response = await fetchWithTimeout$1(url, { Referer: referer });
 	if (!response) return null;
 	try {
 		return await response.json();
@@ -1781,7 +1788,7 @@ async function fetchJson(url, referer) {
 	}
 }
 async function fetchText(url, referer) {
-	const response = await fetchWithTimeout(url, { Referer: referer });
+	const response = await fetchWithTimeout$1(url, { Referer: referer });
 	if (!response) return null;
 	try {
 		return await response.text();
@@ -1833,7 +1840,7 @@ async function fetchNasdaqSummary(ticker) {
 async function fetchTencentValuation(instrument) {
 	const symbol = instrument.tencentSymbol ?? (instrument.market === "US" ? `us${instrument.yahooSymbol.replace(/-/g, ".")}` : null);
 	if (!symbol) return void 0;
-	const response = await fetchWithTimeout(`https://qt.gtimg.cn/q=${encodeURIComponent(symbol)}`, {});
+	const response = await fetchWithTimeout$1(`https://qt.gtimg.cn/q=${encodeURIComponent(symbol)}`, {});
 	if (!response) return void 0;
 	try {
 		const payload = new TextDecoder("gbk").decode(await response.arrayBuffer()).match(/="([^"]*)"/)?.[1];
@@ -1922,6 +1929,190 @@ async function fetchCompanyProfile(instrument) {
 		value: profile
 	});
 	return profile;
+}
+// src/worker/providers/boards.ts
+const FETCH_TIMEOUT_MS = 4e3;
+const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const EASTMONEY_LIST_URL = "https://push2.eastmoney.com/api/qt/clist/get";
+const BOARD_FIELDS = "f2,f3,f5,f6,f8,f12,f14,f62";
+const STOCK_FIELDS = "f2,f3,f5,f6,f8,f12,f13,f14";
+const INDUSTRY_FS = "m:90+t:2";
+const BOARD_CACHE_TTL_MS = 3e4;
+const STOCK_CACHE_TTL_MS = 45e3;
+let boardCache = null;
+let boardRefreshInFlight = null;
+let persistBoards = null;
+const boardStockCache = /* @__PURE__ */ new Map();
+const boardStockRefreshInFlight = /* @__PURE__ */ new Map();
+async function fetchWithTimeout(url) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+	try {
+		return await fetch(url, {
+			signal: controller.signal,
+			cache: "no-store",
+			redirect: "follow",
+			headers: {
+				"User-Agent": USER_AGENT,
+				Accept: "application/json,text/plain,*/*",
+				Referer: "https://quote.eastmoney.com/"
+			}
+		});
+	} finally {
+		clearTimeout(timer);
+	}
+}
+function eastmoneyHosts() {
+	return [
+		"https://push2.eastmoney.com",
+		"https://17.push2.eastmoney.com",
+		"https://82.push2.eastmoney.com",
+		"https://push2delay.eastmoney.com"
+	];
+}
+async function fetchWithRetry(url) {
+	let lastError = null;
+	for (const host of eastmoneyHosts()) {
+		const candidate = url.replace(EASTMONEY_LIST_URL, `${host}/api/qt/clist/get`);
+		try {
+			const res = await fetchWithTimeout(candidate);
+			if (res.ok) return res;
+			lastError = /* @__PURE__ */ new Error(`Eastmoney board HTTP ${res.status}`);
+		} catch (err) {
+			lastError = err;
+		}
+	}
+	throw lastError instanceof Error ? lastError : /* @__PURE__ */ new Error("Eastmoney board unavailable");
+}
+function finiteNumber(value, fallback = 0) {
+	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+function isValidRow(row) {
+	return typeof row.f12 === "string" && row.f12.length > 0 && typeof row.f14 === "string";
+}
+function parseBoard(row) {
+	if (!isValidRow(row) || !row.f12.startsWith("BK")) return null;
+	const price = finiteNumber(row.f2);
+	if (price <= 0) return null;
+	return {
+		code: row.f12,
+		name: row.f14,
+		price,
+		changePercent: finiteNumber(row.f3),
+		volume: finiteNumber(row.f5),
+		amount: finiteNumber(row.f6),
+		turnoverRate: finiteNumber(row.f8),
+		netInflow: finiteNumber(row.f62)
+	};
+}
+function parseStock(row) {
+	if (!isValidRow(row) || row.f12.startsWith("BK")) return null;
+	const price = finiteNumber(row.f2);
+	if (price <= 0) return null;
+	const market = finiteNumber(row.f13);
+	return {
+		code: row.f12,
+		name: row.f14,
+		secId: `${market === 1 ? 1 : 0}.${row.f12}`,
+		price,
+		changePercent: finiteNumber(row.f3),
+		volume: finiteNumber(row.f5),
+		amount: finiteNumber(row.f6),
+		turnoverRate: finiteNumber(row.f8)
+	};
+}
+async function fetchEastmoneyRows(query, count) {
+	const params = new URLSearchParams({
+		pn: "1",
+		pz: String(count),
+		po: "1",
+		np: "1",
+		fltt: "2",
+		invt: "2",
+		fid: "f6",
+		fs: query,
+		fields: query === INDUSTRY_FS ? BOARD_FIELDS : STOCK_FIELDS,
+		ut: "bd1d9ddb04089700cf9c27f6f7426281"
+	});
+	const res = await fetchWithRetry(`${EASTMONEY_LIST_URL}?${params}`);
+	if (!res.ok) throw new Error(`Eastmoney board HTTP ${res.status}`);
+	const json = await res.json();
+	return Array.isArray(json.data?.diff) ? json.data.diff : [];
+}
+async function loadBoards() {
+	const boards = (await fetchEastmoneyRows(INDUSTRY_FS, 120)).map(parseBoard).filter((board) => Boolean(board));
+	if (boards.length === 0) throw new Error("No A-share industry boards returned");
+	const payload = {
+		boards,
+		updatedAt: Date.now(),
+		source: "eastmoney"
+	};
+	persistBoards?.(payload);
+	return payload;
+}
+/** A 股行业板块行情：电子、半导体、计算机等。多主机重试 + 短 TTL + 最近一次成功数据兜底。 */
+async function fetchAShareBoards(forceRefresh = false, fallback) {
+	if (!forceRefresh && boardCache && boardCache.expiresAt > Date.now()) return boardCache.value;
+	if (boardRefreshInFlight) return await boardRefreshInFlight;
+	if (fallback) boardCache = {
+		expiresAt: Date.now() + BOARD_CACHE_TTL_MS,
+		value: fallback
+	};
+	boardRefreshInFlight = loadBoards().then((payload) => {
+		boardCache = {
+			expiresAt: Date.now() + BOARD_CACHE_TTL_MS,
+			value: payload
+		};
+		return payload;
+	}).catch((err) => {
+		if (boardCache?.value) return boardCache.value;
+		throw err;
+	}).finally(() => {
+		boardRefreshInFlight = null;
+	});
+	return await boardRefreshInFlight;
+}
+function setAShareBoardsPersistence(persistence) {
+	persistBoards = persistence;
+}
+async function loadBoardStocks(code, knownBoard) {
+	const stocks = (await fetchEastmoneyRows(`b:${code}`, 120)).map(parseStock).filter((stock) => Boolean(stock));
+	if (stocks.length === 0) throw new Error(`No constituents returned for ${code}`);
+	const cachedBoard = boardCache?.value.boards.find((board) => board.code === code);
+	const boardSummary = knownBoard || cachedBoard;
+	return {
+		board: {
+			code,
+			name: boardSummary?.name || code,
+			price: boardSummary?.price ?? 0,
+			changePercent: boardSummary?.changePercent ?? 0,
+			volume: boardSummary?.volume ?? stocks.reduce((sum, stock) => sum + stock.volume, 0),
+			amount: boardSummary?.amount ?? stocks.reduce((sum, stock) => sum + stock.amount, 0),
+			turnoverRate: boardSummary?.turnoverRate ?? stocks.reduce((sum, stock) => sum + stock.turnoverRate, 0),
+			netInflow: boardSummary?.netInflow ?? 0
+		},
+		stocks,
+		updatedAt: Date.now(),
+		source: "eastmoney"
+	};
+}
+async function fetchAShareBoardStocks(code, forceRefresh = false, knownBoard) {
+	if (!/^BK\d+$/i.test(code)) throw new Error(`Invalid board code: ${code}`);
+	const cached = boardStockCache.get(code);
+	if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
+	const inFlight = boardStockRefreshInFlight.get(code);
+	if (inFlight) return await inFlight;
+	const refresh = loadBoardStocks(code, knownBoard).then((payload) => {
+		boardStockCache.set(code, {
+			expiresAt: Date.now() + STOCK_CACHE_TTL_MS,
+			value: payload
+		});
+		return payload;
+	}).finally(() => {
+		boardStockRefreshInFlight.delete(code);
+	});
+	boardStockRefreshInFlight.set(code, refresh);
+	return await refresh;
 }
 function rotatePinnedIds(pinnedIds, candidates) {
 	const tradableIds = new Set(candidates.map((item) => item.id));
@@ -2020,6 +2211,7 @@ function fitTooltip(headerAndEntries) {
 }
 // src/worker/main.ts
 const STORAGE_WATCHLIST_KEY = "finpulse.watchlist.v1";
+const STORAGE_BOARDS_KEY = "finpulse:a-share-boards:v1";
 const DEFAULT_WATCHLIST_STATE = {
 	items: DEFAULT_WATCHLIST,
 	pinnedIds: [
@@ -2036,6 +2228,20 @@ function mergeQuotes(current, fresh) {
 	for (const [id, quote] of Object.entries(fresh)) if (!next[id] || quote.updatedAt >= next[id].updatedAt) next[id] = quote;
 	return next;
 }
+function boardInstrumentFromId(id, name) {
+	const match = id.match(/^BK:(\d+)$/);
+	if (!match) return void 0;
+	const code = `BK${match[1]}`;
+	return {
+		id,
+		code,
+		name: name || code,
+		market: "CN",
+		eastmoneySecId: `90.${code}`,
+		yahooSymbol: code,
+		currency: "CNY"
+	};
+}
 async function activate(orca) {
 	const log = (msg) => {
 		try {
@@ -2047,6 +2253,7 @@ async function activate(orca) {
 	let quotes = {};
 	let lastUpdatedAt = 0;
 	let refreshInFlight = null;
+	let lastGoodBoards = null;
 	async function loadPersistedState() {
 		if (orca.settings) try {
 			settings = normalizeSettings(await orca.settings.get());
@@ -2085,6 +2292,12 @@ async function activate(orca) {
 		} catch {
 			log("using default watchlist state");
 		}
+		try {
+			const savedBoards = await orca.host.call("storage.get", { key: STORAGE_BOARDS_KEY });
+			if (savedBoards?.value && Array.isArray(savedBoards.value.boards) && savedBoards.value.boards.length > 0) lastGoodBoards = savedBoards.value;
+		} catch {
+			log("no cached A-share boards");
+		}
 	}
 	async function saveWatchlist() {
 		try {
@@ -2096,6 +2309,13 @@ async function activate(orca) {
 			log(`saveWatchlist failed: ${String(err)}`);
 		}
 	}
+	setAShareBoardsPersistence((payload) => {
+		lastGoodBoards = payload;
+		orca.host.call("storage.set", {
+			key: STORAGE_BOARDS_KEY,
+			value: payload
+		}).catch((err) => log(`saveBoards failed: ${String(err)}`));
+	});
 	async function writeSettings(next) {
 		if (!orca.settings) {
 			log("settings.set is unavailable on this Orca version");
@@ -2157,7 +2377,7 @@ async function activate(orca) {
 		};
 	}
 	function findInstrument(id) {
-		return watchlistState.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id);
+		return watchlistState.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id) || (id.startsWith("BK:") ? boardInstrumentFromId(id, quotes[id]?.name) : void 0);
 	}
 	async function fetchFullSnapshot() {
 		const fresh = await fetchAllQuotes([...watchlistState.items, ...GLOBAL_INSTRUMENTS]);
@@ -2243,6 +2463,73 @@ async function activate(orca) {
 			interval,
 			bars,
 			summary: summarizeIndicators(bars),
+			source
+		};
+	});
+	registerHandler("finpulse.getAShareBoards", async (input) => {
+		return await fetchAShareBoards(Boolean(input.force), lastGoodBoards ?? void 0);
+	});
+	registerHandler("finpulse.getAShareBoard", async (input) => {
+		const code = String(input.code || "");
+		const payload = await fetchAShareBoardStocks(code, Boolean(input.force));
+		const inst = {
+			id: `BK:${code.slice(2)}`,
+			code,
+			name: payload.board.name,
+			market: "CN",
+			eastmoneySecId: `90.${code}`,
+			yahooSymbol: code,
+			currency: "CNY"
+		};
+		try {
+			const { bars } = await fetchKlineBars(inst, "1d", false);
+			if (bars.length > 0) payload.bars = bars;
+		} catch {}
+		return payload;
+	});
+	registerHandler("finpulse.getBoardKline", async (input) => {
+		const code = String(input.code || "");
+		const interval = String(input.interval || "1d");
+		if (!/^BK\d+$/i.test(code)) throw new Error(`Invalid board code: ${code}`);
+		const payload = await fetchAShareBoardStocks(code, false);
+		quotes[`BK:${code.slice(2)}`] = {
+			id: `BK:${code.slice(2)}`,
+			code,
+			name: payload.board.name,
+			market: "CN",
+			price: payload.board.price,
+			prevClose: payload.board.changePercent === -100 ? 0 : payload.board.price / (1 + payload.board.changePercent / 100),
+			change: payload.board.changePercent === -100 ? 0 : payload.board.price - payload.board.price / (1 + payload.board.changePercent / 100),
+			changePercent: payload.board.changePercent,
+			open: payload.board.price,
+			high: payload.board.price,
+			low: payload.board.price,
+			volume: payload.board.volume,
+			currency: "CNY",
+			marketState: "CLOSED",
+			updatedAt: payload.updatedAt,
+			source: "fallback"
+		};
+		const inst = {
+			id: `BK:${code.slice(2)}`,
+			code,
+			name: payload.board.name,
+			market: "CN",
+			eastmoneySecId: `90.${code}`,
+			yahooSymbol: code,
+			currency: "CNY"
+		};
+		const { bars, source } = await fetchKlineBars(inst, interval, Boolean(input.force));
+		return {
+			instrument: inst,
+			interval,
+			bars,
+			summary: summarizeIndicators(bars),
+			board: {
+				...payload.board,
+				name: inst.name
+			},
+			stocks: payload.stocks,
 			source
 		};
 	});

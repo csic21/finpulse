@@ -11,8 +11,17 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts'
 import { BOARD_INTERVALS, DEFAULT_BOARD, resolveCandleColors } from '../shared/board.ts'
-import { calculateKDJ, calculateMACD, calculateSMA } from '../shared/indicators.ts'
+import {
+  calculateKDJ,
+  calculateMACD,
+  calculateSMA,
+  summarizeIndicators,
+} from '../shared/indicators.ts'
 import type {
+  AShareBoard,
+  AShareBoardPayload,
+  AShareBoardStock,
+  AShareBoardsPayload,
   BoardDocument,
   CompanyProfile,
   GlobalRegion,
@@ -27,6 +36,7 @@ import type {
   ValuationMetric,
 } from '../shared/types.ts'
 import { escapeHtml } from '../shared/html.ts'
+import { layoutTreemap } from '../shared/treemap.ts'
 import {
   callWorker,
   isEditorSurface,
@@ -82,8 +92,10 @@ const ICON_CLOSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 
 let snapshot: SnapshotPayload | null = null
 let loading = true
-let mainView: 'chart' | 'global' = 'chart'
-let surfaceTab: 'watchlist' | 'chart' | 'global' = 'watchlist'
+type SurfaceTab = 'watchlist' | 'chart' | 'sectors' | 'global'
+type MainView = 'chart' | 'sectors' | 'global'
+let mainView: MainView = 'chart'
+let surfaceTab: SurfaceTab = 'watchlist'
 let activeFilter: 'ALL' | MarketType = 'ALL'
 let activeInterval: KlineInterval = '1d'
 const activeIndicators = new Set<string>(['MA', 'VOL'])
@@ -93,6 +105,19 @@ let chartDataReady = false
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
 let suggestions: InstrumentSuggestion[] = []
+
+let boardData: AShareBoardsPayload | null = null
+let boardDataLoading = false
+let boardDataError = ''
+let boardRequestSeq = 0
+let activeBoard: AShareBoard | null = null
+let activeBoardData: AShareBoardPayload | null = null
+let activeBoardLoading = false
+let activeBoardError = ''
+let boardStockRequestSeq = 0
+let boardHeatMetric: 'volume' | 'amount' | 'turnoverRate' = 'volume'
+const boardStockPreviews = new Map<string, AShareBoardStock[]>()
+const boardStockPreviewInFlight = new Set<string>()
 
 let chart: IChartApi | null = null
 let candleSeries: ISeriesApi<'Candlestick'> | null = null
@@ -282,6 +307,28 @@ function fmtSigned(v: number | undefined, suffix = ''): string {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '--'
   const sign = v > 0 ? '+' : ''
   return `${sign}${v.toFixed(2)}${suffix}`
+}
+
+function fmtCompact(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
+  const abs = Math.abs(value)
+  if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}万亿`
+  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`
+  if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万`
+  return Math.round(value).toLocaleString('zh-CN')
+}
+
+function fmtPercent(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
+  return `${value.toFixed(2)}%`
+}
+
+function fmtVolume(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
+  const abs = Math.abs(value)
+  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿手`
+  if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万手`
+  return `${Math.round(value).toLocaleString('zh-CN')}手`
 }
 
 function directionClass(changePercent: number | undefined): 'up' | 'down' | 'flat' {
@@ -552,7 +599,18 @@ function findInstrument(id: string): Instrument | undefined {
   if (!snapshot) return undefined
   return (
     snapshot.watchlist.items.find((i) => i.id === id) ||
-    snapshot.globalInstruments.find((i) => i.id === id)
+    snapshot.globalInstruments.find((i) => i.id === id) ||
+    (id.startsWith('BK:') && snapshot.quotes[id]
+      ? {
+          id,
+          code: snapshot.quotes[id].code,
+          name: snapshot.quotes[id].name,
+          market: 'CN' as const,
+          eastmoneySecId: `90.${snapshot.quotes[id].code}`,
+          yahooSymbol: snapshot.quotes[id].code,
+          currency: 'CNY',
+        }
+      : undefined)
   )
 }
 
@@ -832,7 +890,6 @@ async function chooseSuggestion(index: number): Promise<void> {
 
 function renderGlobal(): void {
   if (!snapshot) return
-  const stealth = isStealth()
   const container = document.getElementById('global-groups')!
 
   const renderRegion = (
@@ -848,17 +905,13 @@ function renderGlobal(): void {
         const q = snapshot!.quotes[inst.id]
         const dir = directionClass(q?.changePercent)
         const isOpen = q?.marketState === 'OPEN'
-        const dotColor = stealth
-          ? 'var(--tv-text-muted)'
-          : isOpen
-            ? '#089981'
-            : 'var(--tv-text-muted)'
+        const dotColor = isOpen ? '#089981' : 'var(--tv-text-muted)'
         return `
           <div class="tv-table-row" data-global-id="${escapeHtml(inst.id)}" title="${escapeHtml(inst.name)}">
             <div class="tv-tr-name">
               <i class="tv-state-dot" style="background:${dotColor}"></i>
-              <span class="tv-tr-title">${escapeHtml(stealth ? inst.code : inst.name)}</span>
-              <span class="tv-tr-code num">${stealth ? inst.market : inst.code}</span>
+              <span class="tv-tr-title">${escapeHtml(isStealth() ? inst.code : inst.name)}</span>
+              <span class="tv-tr-code num">${isStealth() ? inst.market : inst.code}</span>
             </div>
             <div class="tv-tr-price num">${fmtPrice(q?.price)}</div>
             <div class="tv-tr-pct num is-${dir}">${fmtSigned(q?.changePercent, '%')}</div>
@@ -870,7 +923,7 @@ function renderGlobal(): void {
     return `
       <div class="tv-region-box ${extraClass}">
         <div class="tv-region-head">
-          <span>${stealth ? tag : title}</span>
+          <span>${isStealth() ? tag : title}</span>
           <span class="tv-region-tag">${tag}</span>
         </div>
         <div>${rows}</div>
@@ -895,6 +948,284 @@ function renderGlobal(): void {
     }).join('')
 }
 
+function renderSectors(): void {
+  const container = document.getElementById('sector-groups')
+  if (!container) return
+  container.innerHTML = renderAShareBoardSection()
+}
+
+function renderAShareBoardSection(): string {
+  const stealth = isStealth()
+  const boards = boardData?.boards ?? []
+  const boardHeat = boardTreemapHtml(boards)
+  return `
+    <section class="tv-board-section" aria-labelledby="ashare-board-title">
+      <div class="tv-board-head">
+        <div>
+          <div class="tv-board-kicker">
+            <span class="tv-board-live-dot"></span>
+            A-Shares · 板块热力
+          </div>
+          <h3 id="ashare-board-title" class="tv-board-title">A 股行业板块</h3>
+          <p class="tv-board-sub">按成交量绘制面积，点击板块查看成分股与 K 线</p>
+        </div>
+        <div class="tv-board-head-right">
+          <div class="tv-board-metric-switch" role="group" aria-label="热力图面积指标">
+            <button type="button" class="tv-board-metric ${boardHeatMetric === 'volume' ? 'active' : ''}" data-board-metric="volume">成交量</button>
+            <button type="button" class="tv-board-metric ${boardHeatMetric === 'amount' ? 'active' : ''}" data-board-metric="amount">成交额</button>
+            <button type="button" class="tv-board-metric ${boardHeatMetric === 'turnoverRate' ? 'active' : ''}" data-board-metric="turnoverRate">换手率</button>
+          </div>
+          <div class="tv-board-summary num">
+            <span>${boards.length || '--'} 个板块</span>
+            <span>量 ${fmtVolume(boards.reduce((sum, board) => sum + board.volume, 0))}</span>
+          </div>
+        </div>
+      </div>
+      <div class="tv-board-heat-wrap">
+        ${
+          activeBoard
+            ? `<div class="tv-board-heat-shell is-blurred" data-board-heat>${boardHeat}</div>`
+            : `<div class="tv-board-heat-shell tv-board-cloud" data-board-heat>
+                ${boardCloudHtml(boards)}
+              </div>`
+        }
+        ${
+          activeBoard
+            ? `<div class="tv-board-drawer" role="region" aria-label="${escapeHtml(activeBoard.name)} 板块成分股">
+                <div class="tv-board-drawer-head">
+                  <div class="tv-board-drawer-title">
+                    <button type="button" class="tv-board-back" data-board-back title="返回板块热力图" aria-label="返回板块热力图">←</button>
+                    <div>
+                      <div class="tv-board-drawer-name">
+                        <span>${escapeHtml(stealth ? activeBoard.code : activeBoard.name)}</span>
+                        <span class="tv-board-drawer-code num">${escapeHtml(activeBoard.code)}</span>
+                      </div>
+                      <div class="tv-board-drawer-sub">
+                        <span class="is-${directionClass(activeBoard.changePercent)}">${fmtSigned(activeBoard.changePercent, '%')}</span>
+                        <span>成交量 ${fmtVolume(activeBoard.volume)}</span>
+                        <span>成交额 ${fmtCompact(activeBoard.amount)}</span>
+                        <span>换手 ${fmtPercent(activeBoard.turnoverRate)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="tv-board-drawer-actions">
+                    <button type="button" class="tv-board-action" data-board-kline="${escapeHtml(activeBoard.code)}">板块 K 线</button>
+                  </div>
+                </div>
+                <div class="tv-board-stock-heat" data-board-stock-heat>
+                  ${renderBoardStockHeat(activeBoardData?.stocks ?? [])}
+                  ${
+                    activeBoardLoading
+                      ? `<div class="tv-board-stock-overlay"><span class="tv-spinner"></span><span>加载成分股…</span></div>`
+                      : ''
+                  }
+                </div>
+                <div class="tv-board-stock-status" data-board-stock-status>
+                  ${
+                    activeBoardLoading
+                      ? '<span class="tv-spinner"></span><span>正在加载成分股行情…</span>'
+                      : activeBoardError
+                        ? `<span class="is-down">${escapeHtml(activeBoardError)}</span>`
+                        : activeBoardData
+                          ? `<span>显示成交额前 ${Math.min(5, activeBoardData.stocks.length)} 只，共 ${activeBoardData.stocks.length} 只成分股 · 点击方块进入个股 K 线</span>`
+                          : ''
+                  }
+                </div>
+              </div>`
+            : ''
+        }
+        ${
+          boardDataLoading && boards.length === 0
+            ? '<div class="tv-board-loading"><span class="tv-spinner"></span><span>正在同步 A 股板块行情…</span></div>'
+            : boardDataError && boards.length === 0
+              ? `<div class="tv-board-error">板块行情加载失败：${escapeHtml(boardDataError)} <button type="button" data-board-retry>重试</button></div>`
+              : ''
+        }
+      </div>
+    </section>
+  `
+}
+
+function boardCloudHtml(boards: AShareBoard[]): string {
+  if (boards.length === 0) return ''
+  const maxGroups = 14
+  const visibleBoards = [...boards]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, maxGroups)
+  const totalAmount = visibleBoards.reduce((sum, board) => sum + Math.max(1, board.amount), 0)
+  const groups = visibleBoards.map((board) => ({
+    board,
+    basis: Math.max(84, Math.min(440, Math.round((board.amount / totalAmount) * 1000))),
+  }))
+  return layoutTreemap(
+    groups.map((group) => ({
+      id: group.board.code,
+      label: group.board.name,
+      value: group.basis,
+    }))
+  )
+    .map((tile) => {
+      const board = visibleBoards.find((item) => item.code === tile.id)!
+      return boardCloudGroupHtml(board, tile.x, tile.y, tile.width, tile.height)
+    })
+    .join('')
+}
+
+function boardCloudGroupHtml(
+  board: AShareBoard,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): string {
+  const preview = boardStockPreviews.get(board.code)
+  const dir = directionClass(board.changePercent)
+  const stocks = preview && preview.length > 0 ? preview : null
+  const inner = stocks && width > 9 && height > 9 ? stockPreviewTilesHtml(stocks, width, height) : ''
+  return `
+    <div class="tv-cloud-group is-${dir}" style="left:${x}%;top:${y}%;width:${width}%;height:${height}%">
+      <button type="button" class="tv-cloud-group-head" data-board-id="${escapeHtml(board.code)}" title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, '%')} · 成交额 ${fmtCompact(board.amount)}`)}">
+        <span class="tv-cloud-group-name">${escapeHtml(board.name)}</span>
+        <span class="tv-cloud-group-pct">${fmtSigned(board.changePercent, '%')}</span>
+      </button>
+      ${inner}
+    </div>
+  `
+}
+
+function stockPreviewTilesHtml(
+  stocks: AShareBoardStock[],
+  groupWidth: number,
+  groupHeight: number
+): string {
+  const limit = groupWidth > 28 && groupHeight > 24 ? 5 : 3
+  const topStocks = [...stocks].sort((a, b) => b.amount - a.amount).slice(0, limit)
+  const tiles = layoutTreemap(
+    topStocks.map((stock) => ({
+      id: stock.code,
+      label: stock.name,
+      value: Math.max(1, stock.amount),
+      changePercent: stock.changePercent,
+    }))
+  )
+  const density = groupWidth > 34 && groupHeight > 30 ? 'is-roomy' : 'is-tight'
+  return `
+    <div class="tv-cloud-stocks ${density}">
+      ${tiles
+        .map((tile) => {
+          const stock = topStocks.find((item) => item.code === tile.id)!
+          const dir = directionClass(stock.changePercent)
+          return `<button
+            type="button"
+            class="tv-cloud-stock is-${dir}"
+            style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+            data-board-stock="${escapeHtml(stock.code)}"
+            title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, '%')} · 成交额 ${fmtCompact(stock.amount)}`)}"
+          >
+            <span>${escapeHtml(stock.name)}</span>
+            <b>${fmtSigned(stock.changePercent, '%')}</b>
+          </button>`
+        })
+        .join('')}
+    </div>
+  `
+}
+
+function boardTreemapHtml(boards: AShareBoard[]): string {
+  if (boards.length === 0) return ''
+  const capExtremes = (values: number[], floorRatio = 0.18): Map<number, number> => {
+    const sorted = [...values].filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b)
+    if (sorted.length === 0) return new Map()
+    const median = sorted[Math.floor(sorted.length / 2)] || 1
+    const floor = median * floorRatio
+    return new Map(values.map((value) => [value, Math.max(floor, value)]))
+  }
+  const metricValue = (board: AShareBoard): number =>
+    boardHeatMetric === 'volume'
+      ? board.volume
+      : boardHeatMetric === 'amount'
+        ? board.amount
+        : Math.max(0.01, board.turnoverRate)
+  const rawValues = boards.map(metricValue)
+  const capped = capExtremes(rawValues, boardHeatMetric === 'turnoverRate' ? 0.32 : 0.22)
+  const tiles = layoutTreemap(
+    boards.map((board) => ({
+      id: board.code,
+      label: board.name,
+      value: capped.get(metricValue(board)) ?? metricValue(board),
+      changePercent: board.changePercent,
+    }))
+  )
+  return tiles
+    .map((tile) => {
+      const board = boards.find((item) => item.code === tile.id)!
+      const dir = directionClass(tile.changePercent)
+      const selected = activeBoard?.code === tile.id
+      const compact = tile.width < 13 || tile.height < 12
+      return `
+        <button
+          type="button"
+          class="tv-heat-tile tv-board-tile is-${dir} ${selected ? 'selected' : ''} ${compact ? 'is-compact' : ''}"
+          style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+          data-board-id="${escapeHtml(board.code)}"
+          title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, '%')} · 成交量 ${fmtVolume(board.volume)} · 成交额 ${fmtCompact(board.amount)}`)}"
+        >
+          <span class="tv-heat-label">${escapeHtml(board.name)}</span>
+          <span class="tv-heat-value">${fmtSigned(board.changePercent, '%')} · ${
+            boardHeatMetric === 'volume'
+              ? fmtVolume(board.volume)
+              : boardHeatMetric === 'amount'
+                ? fmtCompact(board.amount)
+                : fmtPercent(board.turnoverRate)
+          }</span>
+          <span class="tv-heat-meta">${boardHeatMetric === 'volume' ? fmtCompact(board.amount) : fmtVolume(board.volume)}</span>
+        </button>
+      `
+    })
+    .join('')
+}
+
+function renderBoardStockHeat(stocks: AShareBoardStock[]): string {
+  if (stocks.length === 0) return ''
+  const sortedAmounts = stocks
+    .map((stock) => stock.amount)
+    .filter((amount) => Number.isFinite(amount) && amount > 0)
+    .sort((a, b) => a - b)
+  const medianAmount = sortedAmounts[Math.floor(sortedAmounts.length / 2)] || 1
+  const displayFloor = medianAmount * (stocks.length > 20 ? 0.32 : 0.22)
+  const denseStockLabels = [...stocks]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5)
+  const tiles = layoutTreemap(
+    denseStockLabels.map((stock) => ({
+      id: stock.code,
+      label: stock.name,
+      value: Math.max(displayFloor, stock.amount),
+      changePercent: stock.changePercent,
+    }))
+  )
+  return tiles
+    .map((tile) => {
+      const stock = denseStockLabels.find((item) => item.code === tile.id)!
+      const dir = directionClass(tile.changePercent)
+      const compact = tile.width < 40 || tile.height < 30
+      return `
+        <button
+          type="button"
+          class="tv-heat-tile tv-stock-tile is-${dir} ${compact ? 'is-compact' : ''}"
+          style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+          data-board-stock="${escapeHtml(stock.code)}"
+          title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, '%')} · 成交量 ${fmtVolume(stock.volume)} · 成交额 ${fmtCompact(stock.amount)}`)}"
+        >
+          <span class="tv-heat-label">${escapeHtml(stock.name)}</span>
+          <span class="tv-heat-value">${fmtSigned(stock.changePercent, '%')} · ${fmtVolume(stock.volume)}</span>
+          <span class="tv-heat-meta">成交额 ${fmtCompact(stock.amount)}</span>
+        </button>
+      `
+    })
+    .join('')
+}
+
 function renderFooter(): void {
   if (!snapshot) return
   const statusEl = document.getElementById('footer-status')!
@@ -916,9 +1247,100 @@ function renderAll(): void {
   renderTopTape()
   renderQuoteHeader()
   renderWatchlist()
+  renderSectors()
   renderGlobal()
   renderResearch()
   renderFooter()
+}
+
+async function loadAShareBoards(force = false): Promise<void> {
+  if (boardDataLoading) return
+  const seq = ++boardRequestSeq
+  boardDataLoading = true
+  boardDataError = ''
+  renderSectors()
+  try {
+    const payload = await callWorker<AShareBoardsPayload>('finpulse.getAShareBoards', { force })
+    if (seq !== boardRequestSeq) return
+    boardData = payload
+    void loadBoardPreviews(payload.boards)
+    if (activeBoard) {
+      const fresh = payload.boards.find((board) => board.code === activeBoard!.code)
+      if (fresh) activeBoard = fresh
+    }
+  } catch (err) {
+    if (seq !== boardRequestSeq) return
+    boardDataError = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (seq === boardRequestSeq) {
+      boardDataLoading = false
+      if (mainView === 'sectors') renderSectors()
+    }
+  }
+}
+
+async function loadBoardPreviews(boards: AShareBoard[]): Promise<void> {
+  const targets = [...boards]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 14)
+    .filter((board) => !boardStockPreviews.has(board.code) && !boardStockPreviewInFlight.has(board.code))
+  if (targets.length === 0) return
+
+  let cursor = 0
+  const worker = async (): Promise<void> => {
+    while (cursor < targets.length) {
+      const board = targets[cursor++]
+      boardStockPreviewInFlight.add(board.code)
+      try {
+        const payload = await callWorker<AShareBoardPayload>('finpulse.getAShareBoard', {
+          code: board.code,
+        })
+        boardStockPreviews.set(board.code, payload.stocks ?? [])
+        if (mainView === 'sectors' && !activeBoard) renderSectors()
+      } catch {
+        // 单个板块预览失败不阻塞其余云图。
+      } finally {
+        boardStockPreviewInFlight.delete(board.code)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker))
+}
+
+async function openAShareBoard(code: string): Promise<void> {
+  if (!boardData) return
+  const board = boardData.boards.find((item) => item.code === code)
+  if (!board) return
+  activeBoard = board
+  activeBoardData = null
+  activeBoardError = ''
+  activeBoardLoading = true
+  renderSectors()
+
+  const seq = ++boardStockRequestSeq
+  try {
+    const payload = await callWorker<AShareBoardPayload>('finpulse.getAShareBoard', { code })
+    if (seq !== boardStockRequestSeq) return
+    activeBoardData = payload
+    if (payload.board) activeBoard = payload.board
+  } catch (err) {
+    if (seq !== boardStockRequestSeq) return
+    activeBoardError = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (seq === boardStockRequestSeq) {
+      activeBoardLoading = false
+      if (mainView === 'sectors') renderSectors()
+    }
+  }
+}
+
+function closeAShareBoard(): void {
+  activeBoard = null
+  activeBoardData = null
+  activeBoardError = ''
+  activeBoardLoading = false
+  boardStockRequestSeq += 1
+  renderSectors()
 }
 
 function getCssVar(name: string, fallback: string): string {
@@ -1509,7 +1931,9 @@ function renderIndicatorSummary(summary: IndicatorSummary): void {
 
 async function loadChartData(force = false): Promise<void> {
   if (!snapshot) return
-  const hookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`
+  const selectedId = snapshot.watchlist.selectedId
+  const boardCode = selectedId.startsWith('BK:') ? `BK${selectedId.slice(3)}` : ''
+  const hookupKey = `${selectedId}::${activeInterval}`
   if (!force && chartDataReady && hookupKey === chartHookupKey) {
     scheduleChartLayout()
     return
@@ -1520,11 +1944,48 @@ async function loadChartData(force = false): Promise<void> {
   overlay.querySelector('span:last-child')!.textContent = '加载行情数据...'
 
   try {
-    const payload = await callWorker<KlinePayload>('finpulse.getKline', {
-      id: snapshot.watchlist.selectedId,
-      interval: activeInterval,
-      force,
-    })
+    const cachedBoardBars =
+      boardCode &&
+      activeBoardData?.board.code === boardCode &&
+      activeInterval === '1d' &&
+      !force &&
+      activeBoardData.bars?.length
+        ? activeBoardData.bars
+        : null
+    const payload = cachedBoardBars
+      ? {
+          instrument: {
+            id: selectedId,
+            code: boardCode,
+            name: activeBoardData!.board.name,
+            market: 'CN' as const,
+            eastmoneySecId: `90.${boardCode}`,
+            yahooSymbol: boardCode,
+            currency: 'CNY',
+          },
+          interval: activeInterval,
+          bars: cachedBoardBars,
+          summary: summarizeIndicators(cachedBoardBars),
+          source: 'eastmoney' as const,
+        }
+      : await callWorker<KlinePayload>(
+          boardCode ? 'finpulse.getBoardKline' : 'finpulse.getKline',
+          boardCode
+            ? { code: boardCode, interval: activeInterval, force }
+            : { id: selectedId, interval: activeInterval, force }
+        )
+    if (payload.board) {
+      activeBoard = payload.board
+      if (payload.stocks) {
+        activeBoardData = {
+          board: payload.board,
+          stocks: payload.stocks,
+          ...(cachedBoardBars ? { bars: cachedBoardBars } : {}),
+          updatedAt: Date.now(),
+          source: 'eastmoney',
+        }
+      }
+    }
 
     ensureChart()
     chartBars = payload.bars
@@ -1545,7 +2006,7 @@ async function loadChartData(force = false): Promise<void> {
     chartDataReady = true
     syncIndicators()
     prepareChartViewport()
-    chartHookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`
+    chartHookupKey = hookupKey
     renderIndicatorSummary(payload.summary)
     overlay.classList.add('hidden')
   } catch (err) {
@@ -1557,9 +2018,10 @@ async function loadChartData(force = false): Promise<void> {
   }
 }
 
-function setMainView(view: 'chart' | 'global'): void {
+function setMainView(view: MainView): void {
   mainView = view
   document.getElementById('view-chart')!.classList.toggle('active', view === 'chart')
+  document.getElementById('view-sectors')!.classList.toggle('active', view === 'sectors')
   document.getElementById('view-global')!.classList.toggle('active', view === 'global')
 
   if (view === 'chart') {
@@ -1576,7 +2038,7 @@ function setMainView(view: 'chart' | 'global'): void {
   }
 }
 
-function setSurfaceTab(tab: 'watchlist' | 'chart' | 'global'): void {
+function setSurfaceTab(tab: SurfaceTab): void {
   surfaceTab = tab
   document.querySelectorAll('.tv-m-tab').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-tab') === tab)
@@ -1591,6 +2053,12 @@ function setSurfaceTab(tab: 'watchlist' | 'chart' | 'global'): void {
     void loadChartData()
   } else if (tab === 'global') {
     setMainView('global')
+    renderGlobal()
+  } else if (tab === 'sectors') {
+    setMainView('sectors')
+    renderSectors()
+    if (!boardData && !boardDataLoading) void loadAShareBoards()
+    else if (activeBoard && !activeBoardData && !activeBoardLoading) void openAShareBoard(activeBoard.code)
   } else if (window.innerWidth >= 760 && !isEditorSurface()) {
     setMainView('chart')
     void loadChartData()
@@ -1602,13 +2070,61 @@ async function selectInstrument(id: string): Promise<void> {
   companyProfile = null
   writeBoardState()
   renderAll()
-  void loadCompanyProfile()
   if (isEditorSurface() || window.innerWidth < 760) {
     setSurfaceTab('chart')
   } else {
     setMainView('chart')
-    await loadChartData()
   }
+  if (!id.startsWith('BK:')) void loadCompanyProfile()
+  await loadChartData()
+}
+
+async function selectBoardStock(code: string): Promise<void> {
+  const stock = activeBoardData?.stocks.find((item) => item.code === code)
+  snapshot = await callWorker<SnapshotPayload>('finpulse.addSymbol', {
+    symbol: code,
+    ...(stock?.name ? { name: stock.name } : {}),
+  })
+  companyProfile = null
+  writeBoardState()
+  renderAll()
+  setSurfaceTab('chart')
+  await loadChartData()
+}
+
+async function selectBoardInstrument(code: string): Promise<void> {
+  const board = activeBoard?.code === code ? activeBoard : boardData?.boards.find((item) => item.code === code)
+  if (!board) return
+  snapshot = await callWorker<SnapshotPayload>('finpulse.selectSymbol', { id: `BK:${code.slice(2)}` })
+  snapshot = {
+    ...snapshot,
+    quotes: {
+      ...snapshot.quotes,
+      [`BK:${code.slice(2)}`]: {
+        id: `BK:${code.slice(2)}`,
+        code,
+        name: board.name,
+        market: 'CN',
+        price: board.price,
+        prevClose: board.price / (1 + board.changePercent / 100),
+        change: board.price - board.price / (1 + board.changePercent / 100),
+        changePercent: board.changePercent,
+        open: board.price,
+        high: board.price,
+        low: board.price,
+        volume: board.volume,
+        currency: 'CNY',
+        marketState: 'CLOSED',
+        updatedAt: boardData?.updatedAt ?? Date.now(),
+        source: 'fallback',
+      },
+    },
+  }
+  writeBoardState()
+  companyProfile = null
+  renderAll()
+  setSurfaceTab('chart')
+  await loadChartData()
 }
 
 function bindEvents(): void {
@@ -1619,7 +2135,7 @@ function bindEvents(): void {
 
   document.querySelectorAll('.tv-m-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const next = btn.getAttribute('data-tab') as 'watchlist' | 'chart' | 'global'
+      const next = btn.getAttribute('data-tab') as SurfaceTab
       setSurfaceTab(next)
       if (next === 'chart' && !companyProfile && !companyLoading) void loadCompanyProfile()
     })
@@ -1711,6 +2227,48 @@ function bindEvents(): void {
     }
   })
 
+  document.getElementById('sector-groups')!.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement
+    const boardMetric = target.closest<HTMLButtonElement>('[data-board-metric]')
+    if (boardMetric) {
+      const metric = boardMetric.getAttribute('data-board-metric')
+      boardHeatMetric =
+        metric === 'amount' || metric === 'turnoverRate' ? metric : 'volume'
+      renderSectors()
+      return
+    }
+
+    if (target.closest('[data-board-retry]')) {
+      void loadAShareBoards(true)
+      return
+    }
+
+    if (target.closest('[data-board-back]')) {
+      closeAShareBoard()
+      return
+    }
+
+    const boardKline = target.closest<HTMLElement>('[data-board-kline]')
+    if (boardKline) {
+      void selectBoardInstrument(boardKline.getAttribute('data-board-kline')!)
+      return
+    }
+
+    const boardTile = target.closest<HTMLElement>('[data-board-id]')
+    if (boardTile) {
+      void openAShareBoard(boardTile.getAttribute('data-board-id')!)
+      return
+    }
+
+    const stockTile = target.closest<HTMLElement>('[data-board-stock]')
+    if (stockTile) {
+      const code = stockTile.getAttribute('data-board-stock')!
+      void selectBoardStock(code)
+      return
+    }
+
+  })
+
   document.getElementById('global-groups')!.addEventListener('click', (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-global-id]')
     if (row) void selectInstrument(row.getAttribute('data-global-id')!)
@@ -1753,6 +2311,7 @@ function bindEvents(): void {
       snapshot = await callWorker<SnapshotPayload>('finpulse.refreshNow')
       renderAll()
       if (mainView === 'chart') await loadChartData(true)
+      if (mainView === 'sectors') void loadAShareBoards(true)
       void loadCompanyProfile(true)
     } finally {
       setTimeout(() => btn.classList.remove('spinning'), 300)
@@ -1872,6 +2431,8 @@ async function bootstrap(): Promise<void> {
   setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
   onThemeChange(() => {
     applyChartStyles()
+    if (mainView === 'sectors') renderSectors()
+    if (mainView === 'global') renderGlobal()
   })
   onDocumentVisibility(() => {
     if (document.visibilityState === 'visible' && mainView === 'chart') {
@@ -1897,9 +2458,10 @@ async function bootstrap(): Promise<void> {
     }
     if (selectedChanged) {
       companyProfile = null
-      void loadCompanyProfile()
+      if (!fresh.watchlist.selectedId.startsWith('BK:')) void loadCompanyProfile()
     }
     renderAll()
+    if (mainView === 'sectors') void loadAShareBoards()
   })
 
   loading = true
@@ -1910,7 +2472,8 @@ async function bootstrap(): Promise<void> {
     loading = false
     renderAll()
     setSurfaceTab(isEditorSurface() ? 'chart' : 'watchlist')
-    void loadCompanyProfile()
+    void loadAShareBoards()
+    if (!(snapshot?.watchlist.selectedId ?? '').startsWith('BK:')) void loadCompanyProfile()
     if (isEditorSurface() || window.innerWidth >= 760) await loadChartData()
   } catch (err) {
     console.error('[finpulse] bootstrap failed', err instanceof Error ? err.stack || err.message : err)

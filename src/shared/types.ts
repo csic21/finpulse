@@ -59,6 +59,44 @@ export interface Quote {
   source: 'tencent' | 'yahoo' | 'fallback'
 }
 
+export interface AShareBoard {
+  /** 东方财富行业板块代码，例如 BK1201 */
+  code: string
+  name: string
+  price: number
+  changePercent: number
+  volume: number
+  amount: number
+  turnoverRate: number
+  netInflow: number
+}
+
+export interface AShareBoardStock {
+  code: string
+  name: string
+  secId: string
+  price: number
+  changePercent: number
+  volume: number
+  amount: number
+  turnoverRate: number
+}
+
+export interface AShareBoardsPayload {
+  boards: AShareBoard[]
+  updatedAt: number
+  source: 'eastmoney'
+}
+
+export interface AShareBoardPayload {
+  board: AShareBoard
+  /** 板块历史 K 线；部分板块接口不返回时前端回退到成分股均值或隐藏板块 K 线入口。 */
+  bars?: KlineBar[]
+  stocks: AShareBoardStock[]
+  updatedAt: number
+  source: 'eastmoney'
+}
+
 export interface KlineBar {
   /** 毫秒时间戳 */
   timestamp: number
@@ -121,6 +159,9 @@ export interface KlinePayload {
   interval: KlineInterval
   bars: KlineBar[]
   summary: IndicatorSummary
+  /** 板块 K 线请求附带的板块快照与成分股，便于图表头直接显示板块上下文。 */
+  board?: AShareBoard
+  stocks?: AShareBoardStock[]
   source: 'eastmoney' | 'yahoo' | 'tencent'
 }
 

@@ -8432,6 +8432,82 @@
 	function escapeHtml(value) {
 		return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
 	}
+	// src/shared/treemap.ts
+	function worstAspect(weights, side) {
+		let sum = 0;
+		let max = 0;
+		let min = Number.POSITIVE_INFINITY;
+		for (const weight of weights) {
+			sum += weight;
+			max = Math.max(max, weight);
+			min = Math.min(min, weight);
+		}
+		if (sum <= 0) return Number.POSITIVE_INFINITY;
+		const sideSquared = side * side;
+		return Math.max(sideSquared * max / (sum * sum), sum * sum / (sideSquared * min));
+	}
+	/**
+	* Squarified treemap：按数值面积布局，并尽量让每个矩形接近正方形。
+	* 返回的坐标以 0–100 归一化，由渲染层用百分比落位，避免频繁测量 DOM。
+	*/
+	function layoutTreemap(items, width = 100, height = 100) {
+		const sorted = items.filter((item) => Number.isFinite(item.value) && item.value > 0).sort((a, b) => b.value - a.value);
+		if (sorted.length === 0) return [];
+		const scale = width * height / sorted.reduce((sum, item) => sum + item.value, 0);
+		const weighted = sorted.map((item) => ({
+			item,
+			weight: item.value * scale
+		}));
+		const tiles = [];
+		let x = 0;
+		let y = 0;
+		let remainingWidth = width;
+		let remainingHeight = height;
+		let row = [];
+		let rowWeights = [];
+		const flushRow = () => {
+			if (row.length === 0) return;
+			const rowArea = rowWeights.reduce((sum, weight) => sum + weight, 0);
+			const horizontal = remainingWidth >= remainingHeight;
+			const rowHeight = rowArea / (horizontal ? remainingWidth : remainingHeight);
+			let cursor = horizontal ? x : y;
+			for (const entry of row) {
+				const length = entry.weight / Math.max(rowHeight, 1e-4);
+				const tileWidth = horizontal ? length : rowHeight;
+				const tileHeight = horizontal ? rowHeight : length;
+				tiles.push({
+					id: entry.item.id,
+					label: entry.item.label,
+					value: entry.item.value,
+					changePercent: entry.item.changePercent,
+					x: horizontal ? cursor : x,
+					y: horizontal ? y : cursor,
+					width: tileWidth,
+					height: tileHeight
+				});
+				cursor += length;
+			}
+			if (horizontal) {
+				y += rowHeight;
+				remainingHeight -= rowHeight;
+			} else {
+				x += rowHeight;
+				remainingWidth -= rowHeight;
+			}
+			row = [];
+			rowWeights = [];
+		};
+		for (const entry of weighted) {
+			const side = Math.min(remainingWidth, remainingHeight);
+			const currentWorst = rowWeights.length > 0 ? worstAspect(rowWeights, side) : Number.POSITIVE_INFINITY;
+			const nextWorst = worstAspect([...rowWeights, entry.weight], side);
+			if (row.length > 0 && nextWorst > currentWorst) flushRow();
+			row.push(entry);
+			rowWeights.push(entry.weight);
+		}
+		flushRow();
+		return tiles;
+	}
 	// src/shared/catalog.ts
 	/** 腾讯美股代码带交易所后缀（如 BRK.A.N / NVDA.OQ），Yahoo 使用 BRK-A / NVDA。 */
 	function normalizeUsSymbol(raw) {
@@ -9153,7 +9229,19 @@
 			"IDX:^GDAXI": [19620.1, .44],
 			"IDX:^FTSE": [8312.4, -.15],
 			"IDX:^VIX": [13.85, -3.42],
-			"IDX:DX-Y.NYB": [106.12, .18]
+			"IDX:DX-Y.NYB": [106.12, .18],
+			"CN:sh688981": [122.48, 6.12],
+			"CN:sh688256": [1010.66, .56],
+			"CN:sz002371": [416.8, 2.88],
+			"CN:sh603501": [137.25, 3.47],
+			"CN:sh688012": [286.4, 4.05],
+			"CN:sz002049": [82.36, 2.14],
+			"CN:sh688396": [51.82, 1.83],
+			"CN:sz300661": [96.45, 3.92],
+			"CN:sz002475": [48.62, 4.21],
+			"CN:sh600584": [43.18, 3.56],
+			"CN:sz000725": [4.67, 2.41],
+			"CN:sh601138": [62.35, 5.18]
 		};
 		const all = [...previewState.watchlist.items, ...GLOBAL_INSTRUMENTS];
 		const out = {};
@@ -9180,6 +9268,544 @@
 			};
 		}
 		return out;
+	}
+	const PREVIEW_BOARD_SEEDS = [
+		{
+			board: {
+				code: "BK1201",
+				name: "电子",
+				price: 10395.53,
+				changePercent: 2.94,
+				volume: 61541068,
+				amount: 209813992942,
+				turnoverRate: 1.65,
+				netInflow: 2655587328
+			},
+			stocks: [
+				{
+					code: "002475",
+					name: "立讯精密",
+					market: 0,
+					price: 48.62,
+					changePercent: 4.21,
+					amount: 6821e6
+				},
+				{
+					code: "600584",
+					name: "长电科技",
+					market: 1,
+					price: 43.18,
+					changePercent: 3.56,
+					amount: 451e7
+				},
+				{
+					code: "000725",
+					name: "京东方A",
+					market: 0,
+					price: 4.67,
+					changePercent: 2.41,
+					amount: 336e7
+				},
+				{
+					code: "601138",
+					name: "工业富联",
+					market: 1,
+					price: 62.35,
+					changePercent: 5.18,
+					amount: 914e7
+				},
+				{
+					code: "002241",
+					name: "歌尔股份",
+					market: 0,
+					price: 27.84,
+					changePercent: 3.02,
+					amount: 318e7
+				},
+				{
+					code: "300433",
+					name: "蓝思科技",
+					market: 0,
+					price: 29.63,
+					changePercent: 2.76,
+					amount: 276e7
+				},
+				{
+					code: "688981",
+					name: "中芯国际",
+					market: 1,
+					price: 122.48,
+					changePercent: 6.12,
+					amount: 1054e7
+				},
+				{
+					code: "000100",
+					name: "TCL科技",
+					market: 0,
+					price: 4.52,
+					changePercent: 1.57,
+					amount: 198e7
+				}
+			]
+		},
+		{
+			board: {
+				code: "BK1036",
+				name: "半导体",
+				price: 2146.9,
+				changePercent: 3.18,
+				volume: 17989685,
+				amount: 116104659505,
+				turnoverRate: 1.9,
+				netInflow: 2453124608
+			},
+			stocks: [
+				{
+					code: "688981",
+					name: "中芯国际",
+					market: 1,
+					price: 122.48,
+					changePercent: 6.12,
+					amount: 1054e7
+				},
+				{
+					code: "688256",
+					name: "寒武纪",
+					market: 1,
+					price: 1010.66,
+					changePercent: .56,
+					amount: 5546e6
+				},
+				{
+					code: "002371",
+					name: "北方华创",
+					market: 0,
+					price: 416.8,
+					changePercent: 2.88,
+					amount: 462e7
+				},
+				{
+					code: "603501",
+					name: "韦尔股份",
+					market: 1,
+					price: 137.25,
+					changePercent: 3.47,
+					amount: 386e7
+				},
+				{
+					code: "688012",
+					name: "中微公司",
+					market: 1,
+					price: 286.4,
+					changePercent: 4.05,
+					amount: 358e7
+				},
+				{
+					code: "002049",
+					name: "紫光国微",
+					market: 0,
+					price: 82.36,
+					changePercent: 2.14,
+					amount: 245e7
+				},
+				{
+					code: "688396",
+					name: "华润微",
+					market: 1,
+					price: 51.82,
+					changePercent: 1.83,
+					amount: 128e7
+				},
+				{
+					code: "300661",
+					name: "圣邦股份",
+					market: 0,
+					price: 96.45,
+					changePercent: 3.92,
+					amount: 186e7
+				}
+			]
+		},
+		{
+			board: {
+				code: "BK1207",
+				name: "计算机",
+				price: 7131.76,
+				changePercent: 2.08,
+				volume: 60490168,
+				amount: 98063515895,
+				turnoverRate: 2.92,
+				netInflow: -1144764672
+			},
+			stocks: [
+				{
+					code: "002261",
+					name: "拓维信息",
+					market: 0,
+					price: 34.41,
+					changePercent: 4.27,
+					amount: 725e7
+				},
+				{
+					code: "600570",
+					name: "恒生电子",
+					market: 1,
+					price: 22.88,
+					changePercent: 1.69,
+					amount: 977e6
+				},
+				{
+					code: "300033",
+					name: "同花顺",
+					market: 0,
+					price: 201.67,
+					changePercent: 1.34,
+					amount: 732e6
+				},
+				{
+					code: "688111",
+					name: "金山办公",
+					market: 1,
+					price: 318.6,
+					changePercent: 2.46,
+					amount: 196e7
+				},
+				{
+					code: "300454",
+					name: "深信服",
+					market: 0,
+					price: 129.38,
+					changePercent: -1.3,
+					amount: 753e6
+				},
+				{
+					code: "002230",
+					name: "科大讯飞",
+					market: 0,
+					price: 56.74,
+					changePercent: 3.15,
+					amount: 318e7
+				},
+				{
+					code: "600588",
+					name: "用友网络",
+					market: 1,
+					price: 14.82,
+					changePercent: 1.44,
+					amount: 618e6
+				},
+				{
+					code: "688507",
+					name: "索辰科技",
+					market: 1,
+					price: 190.72,
+					changePercent: 7.45,
+					amount: 998e6
+				}
+			]
+		},
+		{
+			board: {
+				code: "BK1205",
+				name: "机械设备",
+				price: 3893.3,
+				changePercent: 3.23,
+				volume: 39295570,
+				amount: 69383900811,
+				turnoverRate: 1.23,
+				netInflow: 3471803648
+			},
+			stocks: [
+				{
+					code: "600031",
+					name: "三一重工",
+					market: 1,
+					price: 20.36,
+					changePercent: 2.17,
+					amount: 286e7
+				},
+				{
+					code: "000425",
+					name: "徐工机械",
+					market: 0,
+					price: 10.28,
+					changePercent: 3.29,
+					amount: 197e7
+				},
+				{
+					code: "300124",
+					name: "汇川技术",
+					market: 0,
+					price: 68.12,
+					changePercent: 4.16,
+					amount: 325e7
+				},
+				{
+					code: "688041",
+					name: "海光信息",
+					market: 1,
+					price: 213.5,
+					changePercent: 5.02,
+					amount: 582e7
+				},
+				{
+					code: "002008",
+					name: "大族激光",
+					market: 0,
+					price: 37.92,
+					changePercent: 2.83,
+					amount: 162e7
+				},
+				{
+					code: "601766",
+					name: "中国中车",
+					market: 1,
+					price: 7.52,
+					changePercent: 1.08,
+					amount: 145e7
+				},
+				{
+					code: "300450",
+					name: "先导智能",
+					market: 0,
+					price: 34.15,
+					changePercent: 3.74,
+					amount: 118e7
+				},
+				{
+					code: "601100",
+					name: "恒立液压",
+					market: 1,
+					price: 78.4,
+					changePercent: 2.05,
+					amount: 968e6
+				}
+			]
+		},
+		{
+			board: {
+				code: "BK1215",
+				name: "通信",
+				price: 6194.12,
+				changePercent: 2.43,
+				volume: 18895614,
+				amount: 62316992426,
+				turnoverRate: 1.04,
+				netInflow: 1175681792
+			},
+			stocks: [
+				{
+					code: "000063",
+					name: "中兴通讯",
+					market: 0,
+					price: 37.86,
+					changePercent: 3.21,
+					amount: 246e7
+				},
+				{
+					code: "600941",
+					name: "中国移动",
+					market: 1,
+					price: 108.4,
+					changePercent: .62,
+					amount: 182e7
+				},
+				{
+					code: "601728",
+					name: "中国电信",
+					market: 1,
+					price: 7.12,
+					changePercent: .85,
+					amount: 112e7
+				},
+				{
+					code: "002281",
+					name: "光迅科技",
+					market: 0,
+					price: 62.35,
+					changePercent: 5.68,
+					amount: 218e7
+				},
+				{
+					code: "300308",
+					name: "中际旭创",
+					market: 0,
+					price: 186.7,
+					changePercent: 6.42,
+					amount: 612e7
+				},
+				{
+					code: "300502",
+					name: "新易盛",
+					market: 0,
+					price: 128.42,
+					changePercent: 4.77,
+					amount: 405e7
+				},
+				{
+					code: "600050",
+					name: "中国联通",
+					market: 1,
+					price: 5.42,
+					changePercent: 1.12,
+					amount: 968e6
+				},
+				{
+					code: "600498",
+					name: "烽火通信",
+					market: 1,
+					price: 23.18,
+					changePercent: 2.34,
+					amount: 745e6
+				}
+			]
+		},
+		{
+			board: {
+				code: "BK0478",
+				name: "有色金属",
+				price: 20932.44,
+				changePercent: 4.05,
+				volume: 30260874,
+				amount: 47797920212,
+				turnoverRate: 1.33,
+				netInflow: 3671218688
+			},
+			stocks: [
+				{
+					code: "601899",
+					name: "紫金矿业",
+					market: 1,
+					price: 28.64,
+					changePercent: 4.82,
+					amount: 536e7
+				},
+				{
+					code: "002460",
+					name: "赣锋锂业",
+					market: 0,
+					price: 42.18,
+					changePercent: 3.16,
+					amount: 218e7
+				},
+				{
+					code: "603799",
+					name: "华友钴业",
+					market: 1,
+					price: 58.24,
+					changePercent: 5.27,
+					amount: 296e7
+				},
+				{
+					code: "600547",
+					name: "山东黄金",
+					market: 1,
+					price: 39.26,
+					changePercent: 6.08,
+					amount: 254e7
+				},
+				{
+					code: "600988",
+					name: "赤峰黄金",
+					market: 1,
+					price: 26.52,
+					changePercent: 5.84,
+					amount: 186e7
+				},
+				{
+					code: "002466",
+					name: "天齐锂业",
+					market: 0,
+					price: 42.85,
+					changePercent: 2.66,
+					amount: 162e7
+				},
+				{
+					code: "000630",
+					name: "铜陵有色",
+					market: 0,
+					price: 4.62,
+					changePercent: 2.92,
+					amount: 124e7
+				},
+				{
+					code: "601600",
+					name: "中国铝业",
+					market: 1,
+					price: 8.74,
+					changePercent: 3.51,
+					amount: 196e7
+				}
+			]
+		}
+	];
+	function buildPreviewBoardsPayload() {
+		return {
+			boards: PREVIEW_BOARD_SEEDS.map((item) => item.board),
+			updatedAt: Date.now(),
+			source: "eastmoney"
+		};
+	}
+	function buildPreviewBoardPayload(code) {
+		const seed = PREVIEW_BOARD_SEEDS.find((item) => item.board.code === code) || PREVIEW_BOARD_SEEDS[0];
+		const boardInstrument = {
+			id: `BK:${seed.board.code.slice(2)}`,
+			code: seed.board.code,
+			name: seed.board.name,
+			market: "CN",
+			eastmoneySecId: `90.${seed.board.code}`,
+			yahooSymbol: seed.board.code,
+			currency: "CNY"
+		};
+		return {
+			board: seed.board,
+			bars: buildMockBars(boardInstrument, void 0, "1d"),
+			stocks: seed.stocks.map((stock) => ({
+				code: stock.code,
+				name: stock.name,
+				secId: `${stock.market}.${stock.code}`,
+				price: stock.price,
+				changePercent: stock.changePercent,
+				volume: Math.round(stock.amount / Math.max(stock.price, .01)),
+				amount: stock.amount,
+				turnoverRate: 1.2
+			})),
+			updatedAt: Date.now(),
+			source: "eastmoney"
+		};
+	}
+	function buildPreviewBoardInstrument(id) {
+		const stockMatch = id.match(/^CN:(sh|sz)(\d{6})$/);
+		if (stockMatch) for (const seed of PREVIEW_BOARD_SEEDS) {
+			const stock = seed.stocks.find((item) => item.code === stockMatch[2]);
+			if (!stock) continue;
+			const prefix = stockMatch[1];
+			return {
+				id,
+				code: stock.code,
+				name: stock.name,
+				market: "CN",
+				tencentSymbol: `${prefix}${stock.code}`,
+				eastmoneySecId: `${prefix === "sh" ? 1 : 0}.${stock.code}`,
+				yahooSymbol: `${stock.code}${prefix === "sh" ? ".SS" : ".SZ"}`,
+				currency: "CNY"
+			};
+		}
+		const boardMatch = id.match(/^BK:(\d+)$/);
+		if (boardMatch) {
+			const seed = PREVIEW_BOARD_SEEDS.find((item) => item.board.code === `BK${boardMatch[1]}`);
+			if (!seed) return null;
+			return {
+				id,
+				code: seed.board.code,
+				name: seed.board.name,
+				market: "CN",
+				eastmoneySecId: `90.${seed.board.code}`,
+				yahooSymbol: seed.board.code,
+				currency: "CNY"
+			};
+		}
+		return null;
 	}
 	const INTERVAL_MS = {
 		"5m": 3e5,
@@ -9282,8 +9908,61 @@
 			case "finpulse.getKline": {
 				const id = String(input?.id || previewState.watchlist.selectedId);
 				const interval = String(input?.interval || "1d");
+				const boardInstrument = buildPreviewBoardInstrument(id);
+				if (boardInstrument) {
+					const bars = buildMockBars(boardInstrument, void 0, interval);
+					return {
+						instrument: boardInstrument,
+						interval,
+						bars,
+						summary: summarizeIndicators(bars),
+						source: "yahoo"
+					};
+				}
 				const inst = previewState.watchlist.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id) || previewState.watchlist.items[0];
 				const bars = buildMockBars(inst, previewState.quotes[inst.id], interval);
+				return {
+					instrument: inst,
+					interval,
+					bars,
+					summary: summarizeIndicators(bars),
+					source: "yahoo"
+				};
+			}
+			case "finpulse.getAShareBoards": return buildPreviewBoardsPayload();
+			case "finpulse.getAShareBoard": return buildPreviewBoardPayload(String(input?.code || "BK1201"));
+			case "finpulse.getBoardKline": {
+				const code = String(input?.code || "BK1201");
+				const interval = String(input?.interval || "1d");
+				const boardPayload = buildPreviewBoardPayload(code);
+				const inst = {
+					id: `BK:${code.replace(/^BK/i, "")}`,
+					code,
+					name: boardPayload.board.name,
+					market: "CN",
+					eastmoneySecId: `90.${code}`,
+					yahooSymbol: code,
+					currency: "CNY"
+				};
+				const bars = buildMockBars(inst, void 0, interval);
+				previewState.quotes[inst.id] = {
+					id: inst.id,
+					code: inst.code,
+					name: inst.name,
+					market: "CN",
+					price: boardPayload.board.price,
+					prevClose: boardPayload.board.price / (1 + boardPayload.board.changePercent / 100),
+					change: boardPayload.board.price - boardPayload.board.price / (1 + boardPayload.board.changePercent / 100),
+					changePercent: boardPayload.board.changePercent,
+					open: boardPayload.board.price,
+					high: boardPayload.board.price,
+					low: boardPayload.board.price,
+					volume: boardPayload.board.volume,
+					currency: "CNY",
+					marketState: "CLOSED",
+					updatedAt: Date.now(),
+					source: "fallback"
+				};
 				return {
 					instrument: inst,
 					interval,
@@ -9324,13 +10003,14 @@
 				};
 			}
 			case "finpulse.addSymbol": {
-				const parsed = parseUserSymbol(String(input?.symbol || ""));
+				const parsed = parseUserSymbol(String(input?.symbol || ""), typeof input?.name === "string" ? input.name : void 0);
 				if (!parsed) throw new Error("无法识别的代码格式");
 				if (!previewState.watchlist.items.some((i) => i.id === parsed.id)) {
 					previewState.watchlist.items.unshift(parsed);
 					previewState.watchlist.selectedId = parsed.id;
 					previewState.quotes = buildMockQuotes();
 				}
+				previewState.watchlist.selectedId = parsed.id;
 				return structuredClone(previewState);
 			}
 			case "finpulse.searchSymbols": return { suggestions: dedupeSuggestions(await searchInstruments(String(input?.query || ""))) };
@@ -9355,9 +10035,19 @@
 				else previewState.watchlist.pinnedIds.unshift(id);
 				return structuredClone(previewState);
 			}
-			case "finpulse.selectSymbol":
-				previewState.watchlist.selectedId = String(input?.id || previewState.watchlist.selectedId);
+			case "finpulse.selectSymbol": {
+				const id = String(input?.id || previewState.watchlist.selectedId);
+				if (id.startsWith("CN:")) {
+					const instrument = buildPreviewBoardInstrument(id);
+					if (instrument) {
+						if (!previewState.watchlist.items.some((item) => item.id === id)) previewState.watchlist.items = [instrument, ...previewState.watchlist.items];
+						const seededQuote = buildMockQuotes()[id];
+						if (seededQuote) previewState.quotes[id] = seededQuote;
+					}
+				}
+				previewState.watchlist.selectedId = id;
 				return structuredClone(previewState);
+			}
 			case "finpulse.updateSettings":
 				previewState.settings = {
 					...previewState.settings,
@@ -9445,6 +10135,18 @@
 	let searchTimer = null;
 	let searchSeq = 0;
 	let suggestions = [];
+	let boardData = null;
+	let boardDataLoading = false;
+	let boardDataError = "";
+	let boardRequestSeq = 0;
+	let activeBoard = null;
+	let activeBoardData = null;
+	let activeBoardLoading = false;
+	let activeBoardError = "";
+	let boardStockRequestSeq = 0;
+	let boardHeatMetric = "volume";
+	const boardStockPreviews = /* @__PURE__ */ new Map();
+	const boardStockPreviewInFlight = /* @__PURE__ */ new Set();
 	let chart = null;
 	let candleSeries = null;
 	let volumeSeries = null;
@@ -9593,6 +10295,25 @@
 	function fmtSigned(v, suffix = "") {
 		if (typeof v !== "number" || !Number.isFinite(v)) return "--";
 		return `${v > 0 ? "+" : ""}${v.toFixed(2)}${suffix}`;
+	}
+	function fmtCompact(value) {
+		if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+		const abs = Math.abs(value);
+		if (abs >= 0xe8d4a51000) return `${(value / 0xe8d4a51000).toFixed(2)}万亿`;
+		if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
+		if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万`;
+		return Math.round(value).toLocaleString("zh-CN");
+	}
+	function fmtPercent(value) {
+		if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+		return `${value.toFixed(2)}%`;
+	}
+	function fmtVolume(value) {
+		if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+		const abs = Math.abs(value);
+		if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿手`;
+		if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万手`;
+		return `${Math.round(value).toLocaleString("zh-CN")}手`;
 	}
 	function directionClass(changePercent) {
 		if (typeof changePercent !== "number" || Math.abs(changePercent) < .005) return "flat";
@@ -9802,7 +10523,15 @@
 	}
 	function findInstrument(id) {
 		if (!snapshot) return void 0;
-		return snapshot.watchlist.items.find((i) => i.id === id) || snapshot.globalInstruments.find((i) => i.id === id);
+		return snapshot.watchlist.items.find((i) => i.id === id) || snapshot.globalInstruments.find((i) => i.id === id) || (id.startsWith("BK:") && snapshot.quotes[id] ? {
+			id,
+			code: snapshot.quotes[id].code,
+			name: snapshot.quotes[id].name,
+			market: "CN",
+			eastmoneySecId: `90.${snapshot.quotes[id].code}`,
+			yahooSymbol: snapshot.quotes[id].code,
+			currency: "CNY"
+		} : void 0);
 	}
 	function isStealth() {
 		return Boolean(snapshot?.settings.stealthMode);
@@ -10032,21 +10761,19 @@
 	}
 	function renderGlobal() {
 		if (!snapshot) return;
-		const stealth = isStealth();
 		const container = document.getElementById("global-groups");
 		const renderRegion = (title, tag, items, extraClass = "") => {
 			if (items.length === 0) return "";
 			const rows = items.map((inst) => {
 				const q = snapshot.quotes[inst.id];
 				const dir = directionClass(q?.changePercent);
-				const isOpen = q?.marketState === "OPEN";
-				const dotColor = stealth ? "var(--tv-text-muted)" : isOpen ? "#089981" : "var(--tv-text-muted)";
+				const dotColor = q?.marketState === "OPEN" ? "#089981" : "var(--tv-text-muted)";
 				return `
           <div class="tv-table-row" data-global-id="${escapeHtml(inst.id)}" title="${escapeHtml(inst.name)}">
             <div class="tv-tr-name">
               <i class="tv-state-dot" style="background:${dotColor}"></i>
-              <span class="tv-tr-title">${escapeHtml(stealth ? inst.code : inst.name)}</span>
-              <span class="tv-tr-code num">${stealth ? inst.market : inst.code}</span>
+              <span class="tv-tr-title">${escapeHtml(isStealth() ? inst.code : inst.name)}</span>
+              <span class="tv-tr-code num">${isStealth() ? inst.market : inst.code}</span>
             </div>
             <div class="tv-tr-price num">${fmtPrice(q?.price)}</div>
             <div class="tv-tr-pct num is-${dir}">${fmtSigned(q?.changePercent, "%")}</div>
@@ -10056,7 +10783,7 @@
 			return `
       <div class="tv-region-box ${extraClass}">
         <div class="tv-region-head">
-          <span>${stealth ? tag : title}</span>
+          <span>${isStealth() ? tag : title}</span>
           <span class="tv-region-tag">${tag}</span>
         </div>
         <div>${rows}</div>
@@ -10067,6 +10794,196 @@
 			const meta = REGION_META[region];
 			const items = snapshot.globalInstruments.filter((i) => i.region === region && !CN_INDEX_IDS.has(i.id));
 			return renderRegion(meta.title, meta.tag, items, region === "COMMODITY" ? "is-cn" : "");
+		}).join("");
+	}
+	function renderSectors() {
+		const container = document.getElementById("sector-groups");
+		if (!container) return;
+		container.innerHTML = renderAShareBoardSection();
+	}
+	function renderAShareBoardSection() {
+		const stealth = isStealth();
+		const boards = boardData?.boards ?? [];
+		const boardHeat = boardTreemapHtml(boards);
+		return `
+    <section class="tv-board-section" aria-labelledby="ashare-board-title">
+      <div class="tv-board-head">
+        <div>
+          <div class="tv-board-kicker">
+            <span class="tv-board-live-dot"></span>
+            A-Shares · 板块热力
+          </div>
+          <h3 id="ashare-board-title" class="tv-board-title">A 股行业板块</h3>
+          <p class="tv-board-sub">按成交量绘制面积，点击板块查看成分股与 K 线</p>
+        </div>
+        <div class="tv-board-head-right">
+          <div class="tv-board-metric-switch" role="group" aria-label="热力图面积指标">
+            <button type="button" class="tv-board-metric ${boardHeatMetric === "volume" ? "active" : ""}" data-board-metric="volume">成交量</button>
+            <button type="button" class="tv-board-metric ${boardHeatMetric === "amount" ? "active" : ""}" data-board-metric="amount">成交额</button>
+            <button type="button" class="tv-board-metric ${boardHeatMetric === "turnoverRate" ? "active" : ""}" data-board-metric="turnoverRate">换手率</button>
+          </div>
+          <div class="tv-board-summary num">
+            <span>${boards.length || "--"} 个板块</span>
+            <span>量 ${fmtVolume(boards.reduce((sum, board) => sum + board.volume, 0))}</span>
+          </div>
+        </div>
+      </div>
+      <div class="tv-board-heat-wrap">
+        ${activeBoard ? `<div class="tv-board-heat-shell is-blurred" data-board-heat>${boardHeat}</div>` : `<div class="tv-board-heat-shell tv-board-cloud" data-board-heat>
+                ${boardCloudHtml(boards)}
+              </div>`}
+        ${activeBoard ? `<div class="tv-board-drawer" role="region" aria-label="${escapeHtml(activeBoard.name)} 板块成分股">
+                <div class="tv-board-drawer-head">
+                  <div class="tv-board-drawer-title">
+                    <button type="button" class="tv-board-back" data-board-back title="返回板块热力图" aria-label="返回板块热力图">←</button>
+                    <div>
+                      <div class="tv-board-drawer-name">
+                        <span>${escapeHtml(stealth ? activeBoard.code : activeBoard.name)}</span>
+                        <span class="tv-board-drawer-code num">${escapeHtml(activeBoard.code)}</span>
+                      </div>
+                      <div class="tv-board-drawer-sub">
+                        <span class="is-${directionClass(activeBoard.changePercent)}">${fmtSigned(activeBoard.changePercent, "%")}</span>
+                        <span>成交量 ${fmtVolume(activeBoard.volume)}</span>
+                        <span>成交额 ${fmtCompact(activeBoard.amount)}</span>
+                        <span>换手 ${fmtPercent(activeBoard.turnoverRate)}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="tv-board-drawer-actions">
+                    <button type="button" class="tv-board-action" data-board-kline="${escapeHtml(activeBoard.code)}">板块 K 线</button>
+                  </div>
+                </div>
+                <div class="tv-board-stock-heat" data-board-stock-heat>
+                  ${renderBoardStockHeat(activeBoardData?.stocks ?? [])}
+                  ${activeBoardLoading ? `<div class="tv-board-stock-overlay"><span class="tv-spinner"></span><span>加载成分股…</span></div>` : ""}
+                </div>
+                <div class="tv-board-stock-status" data-board-stock-status>
+                  ${activeBoardLoading ? "<span class=\"tv-spinner\"></span><span>正在加载成分股行情…</span>" : activeBoardError ? `<span class="is-down">${escapeHtml(activeBoardError)}</span>` : activeBoardData ? `<span>显示成交额前 ${Math.min(5, activeBoardData.stocks.length)} 只，共 ${activeBoardData.stocks.length} 只成分股 · 点击方块进入个股 K 线</span>` : ""}
+                </div>
+              </div>` : ""}
+        ${boardDataLoading && boards.length === 0 ? "<div class=\"tv-board-loading\"><span class=\"tv-spinner\"></span><span>正在同步 A 股板块行情…</span></div>" : boardDataError && boards.length === 0 ? `<div class="tv-board-error">板块行情加载失败：${escapeHtml(boardDataError)} <button type="button" data-board-retry>重试</button></div>` : ""}
+      </div>
+    </section>
+  `;
+	}
+	function boardCloudHtml(boards) {
+		if (boards.length === 0) return "";
+		const maxGroups = 14;
+		const visibleBoards = [...boards].sort((a, b) => b.amount - a.amount).slice(0, maxGroups);
+		const totalAmount = visibleBoards.reduce((sum, board) => sum + Math.max(1, board.amount), 0);
+		return layoutTreemap(visibleBoards.map((board) => ({
+			board,
+			basis: Math.max(84, Math.min(440, Math.round(board.amount / totalAmount * 1e3)))
+		})).map((group) => ({
+			id: group.board.code,
+			label: group.board.name,
+			value: group.basis
+		}))).map((tile) => {
+			return boardCloudGroupHtml(visibleBoards.find((item) => item.code === tile.id), tile.x, tile.y, tile.width, tile.height);
+		}).join("");
+	}
+	function boardCloudGroupHtml(board, x, y, width, height) {
+		const preview = boardStockPreviews.get(board.code);
+		const dir = directionClass(board.changePercent);
+		const stocks = preview && preview.length > 0 ? preview : null;
+		const inner = stocks && width > 9 && height > 9 ? stockPreviewTilesHtml(stocks, width, height) : "";
+		return `
+    <div class="tv-cloud-group is-${dir}" style="left:${x}%;top:${y}%;width:${width}%;height:${height}%">
+      <button type="button" class="tv-cloud-group-head" data-board-id="${escapeHtml(board.code)}" title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, "%")} · 成交额 ${fmtCompact(board.amount)}`)}">
+        <span class="tv-cloud-group-name">${escapeHtml(board.name)}</span>
+        <span class="tv-cloud-group-pct">${fmtSigned(board.changePercent, "%")}</span>
+      </button>
+      ${inner}
+    </div>
+  `;
+	}
+	function stockPreviewTilesHtml(stocks, groupWidth, groupHeight) {
+		const limit = groupWidth > 28 && groupHeight > 24 ? 5 : 3;
+		const topStocks = [...stocks].sort((a, b) => b.amount - a.amount).slice(0, limit);
+		const tiles = layoutTreemap(topStocks.map((stock) => ({
+			id: stock.code,
+			label: stock.name,
+			value: Math.max(1, stock.amount),
+			changePercent: stock.changePercent
+		})));
+		return `
+    <div class="tv-cloud-stocks ${groupWidth > 34 && groupHeight > 30 ? "is-roomy" : "is-tight"}">
+      ${tiles.map((tile) => {
+			const stock = topStocks.find((item) => item.code === tile.id);
+			return `<button
+            type="button"
+            class="tv-cloud-stock is-${directionClass(stock.changePercent)}"
+            style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+            data-board-stock="${escapeHtml(stock.code)}"
+            title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, "%")} · 成交额 ${fmtCompact(stock.amount)}`)}"
+          >
+            <span>${escapeHtml(stock.name)}</span>
+            <b>${fmtSigned(stock.changePercent, "%")}</b>
+          </button>`;
+		}).join("")}
+    </div>
+  `;
+	}
+	function boardTreemapHtml(boards) {
+		if (boards.length === 0) return "";
+		const capExtremes = (values, floorRatio = .18) => {
+			const sorted = [...values].filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+			if (sorted.length === 0) return /* @__PURE__ */ new Map();
+			const floor = (sorted[Math.floor(sorted.length / 2)] || 1) * floorRatio;
+			return new Map(values.map((value) => [value, Math.max(floor, value)]));
+		};
+		const metricValue = (board) => boardHeatMetric === "volume" ? board.volume : boardHeatMetric === "amount" ? board.amount : Math.max(.01, board.turnoverRate);
+		const capped = capExtremes(boards.map(metricValue), boardHeatMetric === "turnoverRate" ? .32 : .22);
+		return layoutTreemap(boards.map((board) => ({
+			id: board.code,
+			label: board.name,
+			value: capped.get(metricValue(board)) ?? metricValue(board),
+			changePercent: board.changePercent
+		}))).map((tile) => {
+			const board = boards.find((item) => item.code === tile.id);
+			const dir = directionClass(tile.changePercent);
+			const selected = activeBoard?.code === tile.id;
+			const compact = tile.width < 13 || tile.height < 12;
+			return `
+        <button
+          type="button"
+          class="tv-heat-tile tv-board-tile is-${dir} ${selected ? "selected" : ""} ${compact ? "is-compact" : ""}"
+          style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+          data-board-id="${escapeHtml(board.code)}"
+          title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, "%")} · 成交量 ${fmtVolume(board.volume)} · 成交额 ${fmtCompact(board.amount)}`)}"
+        >
+          <span class="tv-heat-label">${escapeHtml(board.name)}</span>
+          <span class="tv-heat-value">${fmtSigned(board.changePercent, "%")} · ${boardHeatMetric === "volume" ? fmtVolume(board.volume) : boardHeatMetric === "amount" ? fmtCompact(board.amount) : fmtPercent(board.turnoverRate)}</span>
+          <span class="tv-heat-meta">${boardHeatMetric === "volume" ? fmtCompact(board.amount) : fmtVolume(board.volume)}</span>
+        </button>
+      `;
+		}).join("");
+	}
+	function renderBoardStockHeat(stocks) {
+		if (stocks.length === 0) return "";
+		const sortedAmounts = stocks.map((stock) => stock.amount).filter((amount) => Number.isFinite(amount) && amount > 0).sort((a, b) => a - b);
+		const displayFloor = (sortedAmounts[Math.floor(sortedAmounts.length / 2)] || 1) * (stocks.length > 20 ? .32 : .22);
+		const denseStockLabels = [...stocks].sort((a, b) => b.amount - a.amount).slice(0, 5);
+		return layoutTreemap(denseStockLabels.map((stock) => ({
+			id: stock.code,
+			label: stock.name,
+			value: Math.max(displayFloor, stock.amount),
+			changePercent: stock.changePercent
+		}))).map((tile) => {
+			const stock = denseStockLabels.find((item) => item.code === tile.id);
+			return `
+        <button
+          type="button"
+          class="tv-heat-tile tv-stock-tile is-${directionClass(tile.changePercent)} ${tile.width < 40 || tile.height < 30 ? "is-compact" : ""}"
+          style="left:${tile.x}%;top:${tile.y}%;width:${tile.width}%;height:${tile.height}%"
+          data-board-stock="${escapeHtml(stock.code)}"
+          title="${escapeHtml(`${stock.name} ${fmtSigned(stock.changePercent, "%")} · 成交量 ${fmtVolume(stock.volume)} · 成交额 ${fmtCompact(stock.amount)}`)}"
+        >
+          <span class="tv-heat-label">${escapeHtml(stock.name)}</span>
+          <span class="tv-heat-value">${fmtSigned(stock.changePercent, "%")} · ${fmtVolume(stock.volume)}</span>
+          <span class="tv-heat-meta">成交额 ${fmtCompact(stock.amount)}</span>
+        </button>
+      `;
 		}).join("");
 	}
 	function renderFooter() {
@@ -10082,9 +10999,87 @@
 		renderTopTape();
 		renderQuoteHeader();
 		renderWatchlist();
+		renderSectors();
 		renderGlobal();
 		renderResearch();
 		renderFooter();
+	}
+	async function loadAShareBoards(force = false) {
+		if (boardDataLoading) return;
+		const seq = ++boardRequestSeq;
+		boardDataLoading = true;
+		boardDataError = "";
+		renderSectors();
+		try {
+			const payload = await callWorker("finpulse.getAShareBoards", { force });
+			if (seq !== boardRequestSeq) return;
+			boardData = payload;
+			loadBoardPreviews(payload.boards);
+			if (activeBoard) {
+				const fresh = payload.boards.find((board) => board.code === activeBoard.code);
+				if (fresh) activeBoard = fresh;
+			}
+		} catch (err) {
+			if (seq !== boardRequestSeq) return;
+			boardDataError = err instanceof Error ? err.message : String(err);
+		} finally {
+			if (seq === boardRequestSeq) {
+				boardDataLoading = false;
+				if (mainView === "sectors") renderSectors();
+			}
+		}
+	}
+	async function loadBoardPreviews(boards) {
+		const targets = [...boards].sort((a, b) => b.amount - a.amount).slice(0, 14).filter((board) => !boardStockPreviews.has(board.code) && !boardStockPreviewInFlight.has(board.code));
+		if (targets.length === 0) return;
+		let cursor = 0;
+		const worker = async () => {
+			while (cursor < targets.length) {
+				const board = targets[cursor++];
+				boardStockPreviewInFlight.add(board.code);
+				try {
+					const payload = await callWorker("finpulse.getAShareBoard", { code: board.code });
+					boardStockPreviews.set(board.code, payload.stocks ?? []);
+					if (mainView === "sectors" && !activeBoard) renderSectors();
+				} catch {} finally {
+					boardStockPreviewInFlight.delete(board.code);
+				}
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker));
+	}
+	async function openAShareBoard(code) {
+		if (!boardData) return;
+		const board = boardData.boards.find((item) => item.code === code);
+		if (!board) return;
+		activeBoard = board;
+		activeBoardData = null;
+		activeBoardError = "";
+		activeBoardLoading = true;
+		renderSectors();
+		const seq = ++boardStockRequestSeq;
+		try {
+			const payload = await callWorker("finpulse.getAShareBoard", { code });
+			if (seq !== boardStockRequestSeq) return;
+			activeBoardData = payload;
+			if (payload.board) activeBoard = payload.board;
+		} catch (err) {
+			if (seq !== boardStockRequestSeq) return;
+			activeBoardError = err instanceof Error ? err.message : String(err);
+		} finally {
+			if (seq === boardStockRequestSeq) {
+				activeBoardLoading = false;
+				if (mainView === "sectors") renderSectors();
+			}
+		}
+	}
+	function closeAShareBoard() {
+		activeBoard = null;
+		activeBoardData = null;
+		activeBoardError = "";
+		activeBoardLoading = false;
+		boardStockRequestSeq += 1;
+		renderSectors();
 	}
 	function getCssVar(name, fallback) {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -10705,7 +11700,9 @@
 	}
 	async function loadChartData(force = false) {
 		if (!snapshot) return;
-		const hookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`;
+		const selectedId = snapshot.watchlist.selectedId;
+		const boardCode = selectedId.startsWith("BK:") ? `BK${selectedId.slice(3)}` : "";
+		const hookupKey = `${selectedId}::${activeInterval}`;
 		if (!force && chartDataReady && hookupKey === chartHookupKey) {
 			scheduleChartLayout();
 			return;
@@ -10715,11 +11712,40 @@
 		overlay.classList.remove("hidden");
 		overlay.querySelector("span:last-child").textContent = "加载行情数据...";
 		try {
-			const payload = await callWorker("finpulse.getKline", {
-				id: snapshot.watchlist.selectedId,
+			const cachedBoardBars = boardCode && activeBoardData?.board.code === boardCode && activeInterval === "1d" && !force && activeBoardData.bars?.length ? activeBoardData.bars : null;
+			const payload = cachedBoardBars ? {
+				instrument: {
+					id: selectedId,
+					code: boardCode,
+					name: activeBoardData.board.name,
+					market: "CN",
+					eastmoneySecId: `90.${boardCode}`,
+					yahooSymbol: boardCode,
+					currency: "CNY"
+				},
+				interval: activeInterval,
+				bars: cachedBoardBars,
+				summary: summarizeIndicators(cachedBoardBars),
+				source: "eastmoney"
+			} : await callWorker(boardCode ? "finpulse.getBoardKline" : "finpulse.getKline", boardCode ? {
+				code: boardCode,
+				interval: activeInterval,
+				force
+			} : {
+				id: selectedId,
 				interval: activeInterval,
 				force
 			});
+			if (payload.board) {
+				activeBoard = payload.board;
+				if (payload.stocks) activeBoardData = {
+					board: payload.board,
+					stocks: payload.stocks,
+					...cachedBoardBars ? { bars: cachedBoardBars } : {},
+					updatedAt: Date.now(),
+					source: "eastmoney"
+				};
+			}
 			ensureChart();
 			chartBars = payload.bars.filter((bar) => Number.isFinite(bar.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
 			const candleColors = resolveCandleColors(isStealth(), snapshot?.settings.colorScheme === "global");
@@ -10734,7 +11760,7 @@
 			chartDataReady = true;
 			syncIndicators();
 			prepareChartViewport();
-			chartHookupKey = `${snapshot.watchlist.selectedId}::${activeInterval}`;
+			chartHookupKey = hookupKey;
 			renderIndicatorSummary(payload.summary);
 			overlay.classList.add("hidden");
 		} catch (err) {
@@ -10747,6 +11773,7 @@
 	function setMainView(view) {
 		mainView = view;
 		document.getElementById("view-chart").classList.toggle("active", view === "chart");
+		document.getElementById("view-sectors").classList.toggle("active", view === "sectors");
 		document.getElementById("view-global").classList.toggle("active", view === "global");
 		if (view === "chart") requestAnimationFrame(() => {
 			if (isBoardVisible()) try {
@@ -10770,8 +11797,15 @@
 		if (tab === "chart") {
 			setMainView("chart");
 			loadChartData();
-		} else if (tab === "global") setMainView("global");
-		else if (window.innerWidth >= 760 && !isEditorSurface()) {
+		} else if (tab === "global") {
+			setMainView("global");
+			renderGlobal();
+		} else if (tab === "sectors") {
+			setMainView("sectors");
+			renderSectors();
+			if (!boardData && !boardDataLoading) loadAShareBoards();
+			else if (activeBoard && !activeBoardData && !activeBoardLoading) openAShareBoard(activeBoard.code);
+		} else if (window.innerWidth >= 760 && !isEditorSurface()) {
 			setMainView("chart");
 			loadChartData();
 		}
@@ -10781,12 +11815,56 @@
 		companyProfile = null;
 		writeBoardState();
 		renderAll();
-		loadCompanyProfile();
 		if (isEditorSurface() || window.innerWidth < 760) setSurfaceTab("chart");
-		else {
-			setMainView("chart");
-			await loadChartData();
-		}
+		else setMainView("chart");
+		if (!id.startsWith("BK:")) loadCompanyProfile();
+		await loadChartData();
+	}
+	async function selectBoardStock(code) {
+		const stock = activeBoardData?.stocks.find((item) => item.code === code);
+		snapshot = await callWorker("finpulse.addSymbol", {
+			symbol: code,
+			...stock?.name ? { name: stock.name } : {}
+		});
+		companyProfile = null;
+		writeBoardState();
+		renderAll();
+		setSurfaceTab("chart");
+		await loadChartData();
+	}
+	async function selectBoardInstrument(code) {
+		const board = activeBoard?.code === code ? activeBoard : boardData?.boards.find((item) => item.code === code);
+		if (!board) return;
+		snapshot = await callWorker("finpulse.selectSymbol", { id: `BK:${code.slice(2)}` });
+		snapshot = {
+			...snapshot,
+			quotes: {
+				...snapshot.quotes,
+				[`BK:${code.slice(2)}`]: {
+					id: `BK:${code.slice(2)}`,
+					code,
+					name: board.name,
+					market: "CN",
+					price: board.price,
+					prevClose: board.price / (1 + board.changePercent / 100),
+					change: board.price - board.price / (1 + board.changePercent / 100),
+					changePercent: board.changePercent,
+					open: board.price,
+					high: board.price,
+					low: board.price,
+					volume: board.volume,
+					currency: "CNY",
+					marketState: "CLOSED",
+					updatedAt: boardData?.updatedAt ?? Date.now(),
+					source: "fallback"
+				}
+			}
+		};
+		writeBoardState();
+		companyProfile = null;
+		renderAll();
+		setSurfaceTab("chart");
+		await loadChartData();
 	}
 	function bindEvents() {
 		document.getElementById("topbar-tape").addEventListener("click", (e) => {
@@ -10872,6 +11950,39 @@
 				selectInstrument(row.getAttribute("data-id"));
 			}
 		});
+		document.getElementById("sector-groups").addEventListener("click", (e) => {
+			const target = e.target;
+			const boardMetric = target.closest("[data-board-metric]");
+			if (boardMetric) {
+				const metric = boardMetric.getAttribute("data-board-metric");
+				boardHeatMetric = metric === "amount" || metric === "turnoverRate" ? metric : "volume";
+				renderSectors();
+				return;
+			}
+			if (target.closest("[data-board-retry]")) {
+				loadAShareBoards(true);
+				return;
+			}
+			if (target.closest("[data-board-back]")) {
+				closeAShareBoard();
+				return;
+			}
+			const boardKline = target.closest("[data-board-kline]");
+			if (boardKline) {
+				selectBoardInstrument(boardKline.getAttribute("data-board-kline"));
+				return;
+			}
+			const boardTile = target.closest("[data-board-id]");
+			if (boardTile) {
+				openAShareBoard(boardTile.getAttribute("data-board-id"));
+				return;
+			}
+			const stockTile = target.closest("[data-board-stock]");
+			if (stockTile) {
+				selectBoardStock(stockTile.getAttribute("data-board-stock"));
+				return;
+			}
+		});
 		document.getElementById("global-groups").addEventListener("click", (e) => {
 			const row = e.target.closest("[data-global-id]");
 			if (row) selectInstrument(row.getAttribute("data-global-id"));
@@ -10905,6 +12016,7 @@
 				snapshot = await callWorker("finpulse.refreshNow");
 				renderAll();
 				if (mainView === "chart") await loadChartData(true);
+				if (mainView === "sectors") loadAShareBoards(true);
 				loadCompanyProfile(true);
 			} finally {
 				setTimeout(() => btn.classList.remove("spinning"), 300);
@@ -11003,6 +12115,8 @@
 		setSurfaceTab(isEditorSurface() ? "chart" : "watchlist");
 		onThemeChange(() => {
 			applyChartStyles();
+			if (mainView === "sectors") renderSectors();
+			if (mainView === "global") renderGlobal();
 		});
 		onDocumentVisibility(() => {
 			if (document.visibilityState === "visible" && mainView === "chart") scheduleChartLayout();
@@ -11022,9 +12136,10 @@
 			}
 			if (selectedChanged) {
 				companyProfile = null;
-				loadCompanyProfile();
+				if (!fresh.watchlist.selectedId.startsWith("BK:")) loadCompanyProfile();
 			}
 			renderAll();
+			if (mainView === "sectors") loadAShareBoards();
 		});
 		loading = true;
 		applySurfaceMode();
@@ -11034,7 +12149,8 @@
 			loading = false;
 			renderAll();
 			setSurfaceTab(isEditorSurface() ? "chart" : "watchlist");
-			loadCompanyProfile();
+			loadAShareBoards();
+			if (!(snapshot?.watchlist.selectedId ?? "").startsWith("BK:")) loadCompanyProfile();
 			if (isEditorSurface() || window.innerWidth >= 760) await loadChartData();
 		} catch (err) {
 			console.error("[finpulse] bootstrap failed", err instanceof Error ? err.stack || err.message : err);

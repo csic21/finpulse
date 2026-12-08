@@ -31,6 +31,7 @@ import {
   resolveMarketTimeZone,
   sessionDateKey,
 } from '../src/shared/session.ts'
+import { layoutTreemap } from '../src/shared/treemap.ts'
 
 test('parseUserSymbol 支持 A股 / 港股 / 美股 / 黄金原油 / 全球指数', () => {
   const cn = parseUserSymbol('600519')
@@ -87,6 +88,77 @@ test('全球看板的 A 股指数独立成组且包含主要宽基', async () =>
   const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
   assert.match(page, /A股主要指数/)
   assert.match(page, /CN_INDEX_IDS/)
+  assert.match(page, /renderAShareBoardSection/)
+  assert.match(page, /data-board-id/)
+  assert.match(page, /data-board-stock/)
+})
+
+test('板块热力图矩形铺满画布且面积与成交额成比例', () => {
+  const tiles = layoutTreemap([
+    { id: 'a', label: '电子', value: 4 },
+    { id: 'b', label: '半导体', value: 3 },
+    { id: 'c', label: '计算机', value: 2 },
+    { id: 'd', label: '通信', value: 1 },
+  ])
+
+  assert.equal(tiles.length, 4)
+  const area = tiles.reduce((sum, tile) => sum + tile.width * tile.height, 0)
+  assert.ok(Math.abs(area - 10_000) < 1)
+  for (const tile of tiles) {
+    assert.ok(tile.width > 0 && tile.height > 0)
+    assert.ok(tile.x >= 0 && tile.y >= 0)
+    assert.ok(tile.x + tile.width <= 100.001)
+    assert.ok(tile.y + tile.height <= 100.001)
+  }
+  const first = tiles.find((tile) => tile.id === 'a')
+  const last = tiles.find((tile) => tile.id === 'd')
+  assert.ok(first.width * first.height > last.width * last.height)
+})
+
+test('全球页使用内容高度行，避免长卡片被压缩覆盖', () => {
+  const css = readFileSync(new URL('../panel/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /grid-auto-rows:\s*max-content/)
+  assert.match(css, /align-items:\s*start/)
+  assert.match(css, /\.tv-board-heat-shell/)
+})
+
+test('A 股板块下钻会加载成分股、板块 K 线并进入个股 K 线', () => {
+  const worker = readFileSync(new URL('../src/worker/main.ts', import.meta.url), 'utf8')
+  assert.match(worker, /finpulse\.getAShareBoards/)
+  assert.match(worker, /finpulse\.getAShareBoard/)
+  assert.match(worker, /finpulse\.getBoardKline/)
+  assert.match(worker, /eastmoneySecId: `90\.\$\{code\}`/)
+  assert.match(worker, /finpulse\.addSymbol/)
+
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  assert.match(page, /async function openAShareBoard/)
+  assert.match(page, /async function selectBoardStock/)
+  assert.match(page, /async function selectBoardInstrument/)
+  assert.match(page, /callWorker<SnapshotPayload>\('finpulse\.addSymbol'/)
+  assert.match(page, /boardHeatMetric === 'volume'/)
+})
+
+test('A 股云图是独立页签，不再放在全球页内', () => {
+  const index = readFileSync(new URL('../panel/index.html', import.meta.url), 'utf8')
+  const board = readFileSync(new URL('../panel/board.html', import.meta.url), 'utf8')
+  for (const html of [index, board]) {
+    assert.match(html, /data-tab="sectors"/)
+    assert.match(html, /id="view-sectors"/)
+    assert.match(html, /id="sector-groups"/)
+  }
+
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  assert.match(page, /function renderSectors/)
+  assert.match(page, /function boardCloudHtml/)
+  assert.match(page, /function stockPreviewTilesHtml/)
+  assert.match(page, /document\.getElementById\('sector-groups'\)/)
+  assert.match(page, /setMainView\('sectors'\)/)
+
+  const globalRender = page.slice(
+    page.indexOf('function renderGlobal'),
+    page.indexOf('function renderSectors')
+  )
+  assert.doesNotMatch(globalRender, /renderAShareBoardSection/)
 })
 
 test('MA / MACD / KDJ 技术指标与趋势摘要计算正确', () => {

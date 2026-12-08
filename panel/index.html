@@ -32,10 +32,11 @@
       </div>
     </header>
 
-    <!-- 统一导航：宽窄屏共用“自选 / 图表 / 全球”三级切换 -->
+    <!-- 统一导航：宽窄屏共用“自选 / 图表 / A股 / 全球”切换 -->
     <nav class="tv-mobile-tabs" role="tablist">
       <button class="tv-m-tab active" data-tab="watchlist" role="tab">自选</button>
       <button class="tv-m-tab" data-tab="chart" role="tab">图表</button>
+      <button class="tv-m-tab" data-tab="sectors" role="tab">A 股</button>
       <button class="tv-m-tab" data-tab="global" role="tab">全球</button>
     </nav>
 
@@ -193,7 +194,12 @@
           </div>
         </section>
 
-        <!-- 视图 B：全球大盘 & 黄金原油专业表格看板 -->
+        <!-- 视图 B：A 股板块云图与下钻 -->
+        <section id="view-sectors" class="tv-sector-view">
+          <div id="sector-groups" class="tv-sector-body"></div>
+        </section>
+
+        <!-- 视图 C：全球大盘 & 黄金原油专业表格看板 -->
         <section id="view-global" class="tv-global-view">
           <div class="tv-global-head">
             <div>

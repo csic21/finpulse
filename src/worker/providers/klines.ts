@@ -17,6 +17,13 @@ interface CacheEntry {
 const klineCache = new Map<string, CacheEntry>()
 const INTRADAY_INTERVALS = new Set<KlineInterval>(['5m', '15m', '60m'])
 
+/** 把非标准板块代码映射到东方财富 secid，便于直接分析行业指数/板块走势。 */
+export function resolveEastmoneyKlineSecId(inst: Instrument): string | undefined {
+  if (inst.eastmoneySecId) return inst.eastmoneySecId
+  const boardCode = inst.id.match(/^BK:(\d+)$/)?.[1] ?? inst.code.match(/^BK\d+$/i)?.[0]
+  return boardCode ? `90.${boardCode}` : undefined
+}
+
 function getCacheTtlMs(interval: KlineInterval): number {
   if (interval === '5m') return 15_000
   if (interval === '15m') return 30_000
@@ -60,11 +67,12 @@ async function fetchEastmoneyKline(
   inst: Instrument,
   interval: KlineInterval
 ): Promise<KlineBar[]> {
-  if (!inst.eastmoneySecId) return []
+  const secId = resolveEastmoneyKlineSecId(inst)
+  if (!secId) return []
   const klt = EASTMONEY_KLT[interval]
   const url =
     `https://push2his.eastmoney.com/api/qt/stock/kline/get` +
-    `?secid=${encodeURIComponent(inst.eastmoneySecId)}` +
+    `?secid=${encodeURIComponent(secId)}` +
     `&fields1=f1,f2,f3,f4,f5,f6` +
     `&fields2=f51,f52,f53,f54,f55,f56,f57,f58` +
     `&klt=${klt}&fqt=1&end=20500101&lmt=260`
@@ -228,7 +236,7 @@ export async function fetchKlineBars(
   let bars: KlineBar[] = []
   let source: 'eastmoney' | 'yahoo' | 'tencent' = 'yahoo'
 
-  if (inst.eastmoneySecId) {
+  if (resolveEastmoneyKlineSecId(inst)) {
     try {
       bars = await fetchEastmoneyKline(inst, interval)
       if (bars.length > 0) source = 'eastmoney'

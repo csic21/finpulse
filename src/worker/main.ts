@@ -19,6 +19,11 @@ import type {
 import { fetchKlineBars } from './providers/klines.ts'
 import { fetchAllQuotes } from './providers/quotes.ts'
 import { fetchCompanyProfile } from './providers/profile.ts'
+import {
+  fetchAShareBoards,
+  fetchAShareBoardStocks,
+  setAShareBoardsPersistence,
+} from './providers/boards.ts'
 import { buildStatusBars, rotatePinnedIds, type StatusBarPayload } from './statusBar.ts'
 
 /** 轻量 Orca Worker API 兼容接口声明 */
@@ -46,6 +51,7 @@ interface OrcaWorkerApi {
 }
 
 const STORAGE_WATCHLIST_KEY = 'finpulse.watchlist.v1'
+const STORAGE_BOARDS_KEY = 'finpulse:a-share-boards:v1'
 
 const DEFAULT_WATCHLIST_STATE: WatchlistState = {
   items: DEFAULT_WATCHLIST,
@@ -67,6 +73,21 @@ function mergeQuotes(
   return next
 }
 
+function boardInstrumentFromId(id: string, name?: string): Instrument | undefined {
+  const match = id.match(/^BK:(\d+)$/)
+  if (!match) return undefined
+  const code = `BK${match[1]}`
+  return {
+    id,
+    code,
+    name: name || code,
+    market: 'CN',
+    eastmoneySecId: `90.${code}`,
+    yahooSymbol: code,
+    currency: 'CNY',
+  }
+}
+
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const log = (msg: string) => {
     try {
@@ -81,6 +102,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let quotes: Record<string, Quote> = {}
   let lastUpdatedAt = 0
   let refreshInFlight: Promise<SnapshotPayload> | null = null
+  let lastGoodBoards: import('../shared/types.ts').AShareBoardsPayload | null = null
 
   async function loadPersistedState(): Promise<void> {
     if (orca.settings) {
@@ -128,6 +150,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     } catch {
       log('using default watchlist state')
     }
+
+    try {
+      const savedBoards = (await orca.host.call('storage.get', {
+        key: STORAGE_BOARDS_KEY,
+      })) as { value?: import('../shared/types.ts').AShareBoardsPayload } | null
+      if (
+        savedBoards?.value &&
+        Array.isArray(savedBoards.value.boards) &&
+        savedBoards.value.boards.length > 0
+      ) {
+        lastGoodBoards = savedBoards.value
+      }
+    } catch {
+      log('no cached A-share boards')
+    }
   }
 
   async function saveWatchlist(): Promise<void> {
@@ -140,6 +177,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       log(`saveWatchlist failed: ${String(err)}`)
     }
   }
+
+  setAShareBoardsPersistence((payload) => {
+    lastGoodBoards = payload
+    void orca.host
+      .call('storage.set', {
+        key: STORAGE_BOARDS_KEY,
+        value: payload,
+      })
+      .catch((err) => log(`saveBoards failed: ${String(err)}`))
+  })
 
   async function writeSettings(next: Partial<PluginSettings>): Promise<void> {
     if (!orca.settings) {
@@ -213,7 +260,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   function findInstrument(id: string): Instrument | undefined {
     return (
       watchlistState.items.find((i) => i.id === id) ||
-      GLOBAL_INSTRUMENTS.find((i) => i.id === id)
+      GLOBAL_INSTRUMENTS.find((i) => i.id === id) ||
+      (id.startsWith('BK:') ? boardInstrumentFromId(id, quotes[id]?.name) : undefined)
     )
   }
 
@@ -330,6 +378,84 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       source,
     }
     return payload
+  })
+
+  registerHandler('finpulse.getAShareBoards', async (input) => {
+    return await fetchAShareBoards(Boolean(input.force), lastGoodBoards ?? undefined)
+  })
+
+  registerHandler('finpulse.getAShareBoard', async (input) => {
+    const code = String(input.code || '')
+    const payload = await fetchAShareBoardStocks(code, Boolean(input.force))
+    const inst: Instrument = {
+      id: `BK:${code.slice(2)}`,
+      code,
+      name: payload.board.name,
+      market: 'CN',
+      eastmoneySecId: `90.${code}`,
+      yahooSymbol: code,
+      currency: 'CNY',
+    }
+    try {
+      const { bars } = await fetchKlineBars(inst, '1d', false)
+      if (bars.length > 0) payload.bars = bars
+    } catch {
+      // 成分股仍可正常使用；板块 K 线缺失时前端会自动改用独立接口。
+    }
+    return payload
+  })
+
+  registerHandler('finpulse.getBoardKline', async (input) => {
+    const code = String(input.code || '')
+    const interval = String(input.interval || '1d') as KlineInterval
+    if (!/^BK\d+$/i.test(code)) throw new Error(`Invalid board code: ${code}`)
+    const payload = await fetchAShareBoardStocks(code, false)
+    quotes[`BK:${code.slice(2)}`] = {
+      id: `BK:${code.slice(2)}`,
+      code,
+      name: payload.board.name,
+      market: 'CN',
+      price: payload.board.price,
+      prevClose:
+        payload.board.changePercent === -100
+          ? 0
+          : payload.board.price / (1 + payload.board.changePercent / 100),
+      change:
+        payload.board.changePercent === -100
+          ? 0
+          : payload.board.price - payload.board.price / (1 + payload.board.changePercent / 100),
+      changePercent: payload.board.changePercent,
+      open: payload.board.price,
+      high: payload.board.price,
+      low: payload.board.price,
+      volume: payload.board.volume,
+      currency: 'CNY',
+      marketState: 'CLOSED',
+      updatedAt: payload.updatedAt,
+      source: 'fallback',
+    }
+    const inst: Instrument = {
+      id: `BK:${code.slice(2)}`,
+      code,
+      name: payload.board.name,
+      market: 'CN',
+      eastmoneySecId: `90.${code}`,
+      yahooSymbol: code,
+      currency: 'CNY',
+    }
+    const { bars, source } = await fetchKlineBars(inst, interval, Boolean(input.force))
+    return {
+      instrument: inst,
+      interval,
+      bars,
+      summary: summarizeIndicators(bars),
+      board: {
+        ...payload.board,
+        name: inst.name,
+      },
+      stocks: payload.stocks,
+      source,
+    } satisfies KlinePayload
   })
 
   registerHandler('finpulse.getCompany', async (input) => {
