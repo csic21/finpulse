@@ -33,11 +33,11 @@
     </header>
 
     <!-- 统一导航：宽窄屏共用“自选 / 图表 / A股 / 全球”切换 -->
-    <nav class="tv-mobile-tabs" role="tablist">
-      <button class="tv-m-tab active" data-tab="watchlist" role="tab">自选</button>
-      <button class="tv-m-tab" data-tab="chart" role="tab">图表</button>
-      <button class="tv-m-tab" data-tab="sectors" role="tab">A 股</button>
-      <button class="tv-m-tab" data-tab="global" role="tab">全球</button>
+    <nav class="tv-mobile-tabs" role="tablist" aria-label="FinPulse 视图">
+      <button class="tv-m-tab active" data-tab="watchlist" role="tab" aria-selected="true">自选</button>
+      <button class="tv-m-tab" data-tab="chart" role="tab" aria-selected="false">图表</button>
+      <button class="tv-m-tab" data-tab="sectors" role="tab" aria-selected="false">A 股</button>
+      <button class="tv-m-tab" data-tab="global" role="tab" aria-selected="false">全球</button>
     </nav>
 
     <!-- 主工作区：左侧自选 + 右侧主图表/全球看板 -->
@@ -205,7 +205,7 @@
 
     <footer class="tv-statusbar">
       <span id="footer-status" class="num">等待同步...</span>
-      <span class="tv-statusbar-hint">宽屏看板 · 与右侧栏和底部状态栏共享同一份自选</span>
+      <span class="tv-statusbar-hint">宽屏看板 · 与自选和底部状态栏同步</span>
     </footer>
   </div>
 

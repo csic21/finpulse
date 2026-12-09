@@ -1939,6 +1939,7 @@ const STOCK_FIELDS = "f2,f3,f5,f6,f8,f12,f13,f14";
 const INDUSTRY_FS = "m:90+t:2";
 const BOARD_CACHE_TTL_MS = 3e4;
 const STOCK_CACHE_TTL_MS = 45e3;
+const BOARD_STALE_TTL_MS = 9e5;
 let boardCache = null;
 let boardRefreshInFlight = null;
 let persistBoards = null;
@@ -2054,6 +2055,21 @@ async function loadBoards() {
 async function fetchAShareBoards(forceRefresh = false, fallback) {
 	if (!forceRefresh && boardCache && boardCache.expiresAt > Date.now()) return boardCache.value;
 	if (boardRefreshInFlight) return await boardRefreshInFlight;
+	if (!forceRefresh && boardCache && boardCache.value.boards.length > 0) {
+		const lastUpdated = boardCache.value.updatedAt;
+		if (Date.now() - lastUpdated < BOARD_STALE_TTL_MS) {
+			boardRefreshInFlight = loadBoards().then((payload) => {
+				boardCache = {
+					expiresAt: Date.now() + BOARD_CACHE_TTL_MS,
+					value: payload
+				};
+				return payload;
+			}).catch(() => boardCache.value).finally(() => {
+				boardRefreshInFlight = null;
+			});
+			return boardCache.value;
+		}
+	}
 	if (fallback) boardCache = {
 		expiresAt: Date.now() + BOARD_CACHE_TTL_MS,
 		value: fallback
@@ -2223,6 +2239,7 @@ const DEFAULT_WATCHLIST_STATE = {
 };
 let pollTimer = null;
 let rotateCursor = 0;
+const GLOBAL_QUOTE_REFRESH_MS = 2e4;
 function mergeQuotes(current, fresh) {
 	const next = { ...current };
 	for (const [id, quote] of Object.entries(fresh)) if (!next[id] || quote.updatedAt >= next[id].updatedAt) next[id] = quote;
@@ -2252,6 +2269,7 @@ async function activate(orca) {
 	let settings = { ...DEFAULT_SETTINGS };
 	let quotes = {};
 	let lastUpdatedAt = 0;
+	let globalQuotesUpdatedAt = 0;
 	let refreshInFlight = null;
 	let lastGoodBoards = null;
 	async function loadPersistedState() {
@@ -2379,9 +2397,11 @@ async function activate(orca) {
 	function findInstrument(id) {
 		return watchlistState.items.find((i) => i.id === id) || GLOBAL_INSTRUMENTS.find((i) => i.id === id) || (id.startsWith("BK:") ? boardInstrumentFromId(id, quotes[id]?.name) : void 0);
 	}
-	async function fetchFullSnapshot() {
-		const fresh = await fetchAllQuotes([...watchlistState.items, ...GLOBAL_INSTRUMENTS]);
+	async function fetchFullSnapshot(forceGlobal = false) {
+		const includeGlobal = forceGlobal || Date.now() - globalQuotesUpdatedAt >= GLOBAL_QUOTE_REFRESH_MS;
+		const fresh = await fetchAllQuotes(includeGlobal ? [...watchlistState.items, ...GLOBAL_INSTRUMENTS] : watchlistState.items);
 		quotes = mergeQuotes(quotes, fresh);
+		if (includeGlobal) globalQuotesUpdatedAt = Date.now();
 		lastUpdatedAt = Date.now();
 		let renamed = false;
 		watchlistState.items = watchlistState.items.map((item) => {
@@ -2403,9 +2423,9 @@ async function activate(orca) {
 		} catch {}
 		return buildSnapshot();
 	}
-	async function refreshQuotes() {
+	async function refreshQuotes(forceGlobal = false) {
 		if (refreshInFlight) return await refreshInFlight;
-		refreshInFlight = fetchFullSnapshot().finally(() => {
+		refreshInFlight = fetchFullSnapshot(forceGlobal).finally(() => {
 			refreshInFlight = null;
 		});
 		return await refreshInFlight;
@@ -2445,11 +2465,11 @@ async function activate(orca) {
 		orca.panels?.handle?.(name, (raw) => handler(raw || {}));
 	}
 	registerHandler("finpulse.getSnapshot", async () => {
-		if (lastUpdatedAt === 0) await refreshQuotes();
+		if (lastUpdatedAt === 0) refreshQuotes(true).catch((err) => log(`initial snapshot refresh failed: ${String(err)}`));
 		return buildSnapshot();
 	});
 	registerHandler("finpulse.refreshNow", async () => {
-		return await refreshQuotes();
+		return await refreshQuotes(true);
 	});
 	registerHandler("finpulse.getKline", async (input) => {
 		const id = String(input.id || watchlistState.selectedId);
@@ -2632,7 +2652,7 @@ async function activate(orca) {
 		})();
 	});
 	await updateStatusBars();
-	refreshQuotes().catch((err) => log(`initial fetch failed: ${String(err)}`));
+	refreshQuotes(true).catch((err) => log(`initial fetch failed: ${String(err)}`));
 	restartPolling();
 	log("FinPulse worker activated");
 }

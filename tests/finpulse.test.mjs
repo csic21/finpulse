@@ -115,6 +115,22 @@ test('板块热力图矩形铺满画布且面积与成交额成比例', () => {
   assert.ok(first.width * first.height > last.width * last.height)
 })
 
+test('宽画布热力图沿短边切分，不会把每个板块拉成全宽横条', () => {
+  const tiles = layoutTreemap(
+    [10, 8, 6, 5, 4].map((value, index) => ({
+      id: String(index),
+      label: String(index),
+      value,
+    })),
+    100,
+    58
+  )
+  const totalArea = tiles.reduce((sum, tile) => sum + tile.width * tile.height, 0)
+  assert.ok(Math.abs(totalArea - 5800) < 1)
+  assert.ok(tiles.every((tile) => tile.width < 85))
+  assert.ok(tiles.filter((tile) => tile.width > 20).length >= 3)
+})
+
 test('全球页使用内容高度行，避免长卡片被压缩覆盖', () => {
   const css = readFileSync(new URL('../panel/styles.css', import.meta.url), 'utf8')
   assert.match(css, /grid-auto-rows:\s*max-content/)
@@ -149,8 +165,8 @@ test('A 股云图是独立页签，不再放在全球页内', () => {
 
   const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
   assert.match(page, /function renderSectors/)
-  assert.match(page, /function boardCloudHtml/)
-  assert.match(page, /function stockPreviewTilesHtml/)
+  assert.match(page, /function boardTreemapHtml/)
+  assert.match(page, /function renderBoardStockHeat/)
   assert.match(page, /document\.getElementById\('sector-groups'\)/)
   assert.match(page, /setMainView\('sectors'\)/)
 
@@ -161,18 +177,20 @@ test('A 股云图是独立页签，不再放在全球页内', () => {
   assert.doesNotMatch(globalRender, /renderAShareBoardSection/)
 })
 
-test('A 股云图使用稳定格网，并在页签切回时复用已加载数据', () => {
+test('A 股云图使用真实面积、涨跌分级并在页签切回时复用已加载数据', () => {
   const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
   const css = readFileSync(new URL('../panel/styles.css', import.meta.url), 'utf8')
   const worker = readFileSync(new URL('../src/worker/main.ts', import.meta.url), 'utf8')
 
-  assert.match(page, /tv-cloud-stocks is-grid/)
-  assert.match(page, /--cloud-cols/)
+  assert.match(page, /function heatClass/)
+  assert.match(page, /function selectHeatBoards/)
+  assert.match(page, /value: boardHeatValue/)
   assert.match(page, /boardLastLoadedAt > 60_000/)
-  assert.match(page, /boardPreviewsReady/)
+  assert.match(page, /function boardRenderKey/)
   assert.doesNotMatch(page, /setInterval\([\s\S]*loadAShareBoards/)
-  assert.match(css, /\.tv-cloud-stocks\.is-grid/)
-  assert.match(css, /grid-auto-rows: minmax\(22px, 1fr\)/)
+  assert.match(css, /--tv-heat-up-3/)
+  assert.match(css, /\.tv-heat-tile\.is-up\.heat-3/)
+  assert.match(css, /\.tv-board-section\.is-drilled/)
   const boardHandler = worker.slice(
     worker.indexOf("registerHandler('finpulse.getAShareBoard'"),
     worker.indexOf("registerHandler('finpulse.getBoardKline'")
@@ -643,6 +661,16 @@ test('宽屏看板入口页面包含面板脚本所需的全部控件', () => {
     'btn-chart-reset',
   ]
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`))
+})
+
+test('窄面板顶栏显示上证、沪深300与科创50三张指数卡', () => {
+  const page = readFileSync(new URL('../src/panel/app.ts', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../panel/styles.css', import.meta.url), 'utf8')
+  assert.match(page, /NARROW_TAPE_IDS = \['CN:sh000001', 'CN:sh000300', 'CN:sh000688'\]/)
+  assert.match(page, /NARROW_TAPE_LABELS/)
+  assert.match(css, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+  assert.match(css, /\.tv-tape\.is-compact \.tv-tape-item/)
+  assert.match(css, /@media \(max-width: 759px\)/)
 })
 
 test('加入自选立即返回快照，行情在后台单独刷新', () => {

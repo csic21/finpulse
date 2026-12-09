@@ -14,6 +14,7 @@ const STOCK_FIELDS = 'f2,f3,f5,f6,f8,f12,f13,f14'
 const INDUSTRY_FS = 'm:90+t:2'
 const BOARD_CACHE_TTL_MS = 30_000
 const STOCK_CACHE_TTL_MS = 45_000
+const BOARD_STALE_TTL_MS = 15 * 60_000
 
 interface CacheEntry<T> {
   expiresAt: number
@@ -179,6 +180,24 @@ export async function fetchAShareBoards(
     return boardCache.value
   }
   if (boardRefreshInFlight) return await boardRefreshInFlight
+  if (!forceRefresh && boardCache && boardCache.value.boards.length > 0) {
+    const lastUpdated = boardCache.value.updatedAt
+    if (Date.now() - lastUpdated < BOARD_STALE_TTL_MS) {
+      boardRefreshInFlight = loadBoards()
+        .then((payload) => {
+          boardCache = {
+            expiresAt: Date.now() + BOARD_CACHE_TTL_MS,
+            value: payload,
+          }
+          return payload
+        })
+        .catch(() => boardCache!.value)
+        .finally(() => {
+          boardRefreshInFlight = null
+        })
+      return boardCache.value
+    }
+  }
   if (fallback) boardCache = { expiresAt: Date.now() + BOARD_CACHE_TTL_MS, value: fallback }
 
   boardRefreshInFlight = loadBoards()

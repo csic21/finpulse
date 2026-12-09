@@ -61,6 +61,7 @@ const DEFAULT_WATCHLIST_STATE: WatchlistState = {
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let rotateCursor = 0
+const GLOBAL_QUOTE_REFRESH_MS = 20_000
 
 function mergeQuotes(
   current: Record<string, Quote>,
@@ -101,6 +102,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let settings: PluginSettings = { ...DEFAULT_SETTINGS }
   let quotes: Record<string, Quote> = {}
   let lastUpdatedAt = 0
+  let globalQuotesUpdatedAt = 0
   let refreshInFlight: Promise<SnapshotPayload> | null = null
   let lastGoodBoards: import('../shared/types.ts').AShareBoardsPayload | null = null
 
@@ -265,10 +267,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     )
   }
 
-  async function fetchFullSnapshot(): Promise<SnapshotPayload> {
-    const allTargets = [...watchlistState.items, ...GLOBAL_INSTRUMENTS]
-    const fresh = await fetchAllQuotes(allTargets)
+  async function fetchFullSnapshot(forceGlobal = false): Promise<SnapshotPayload> {
+    const includeGlobal =
+      forceGlobal || Date.now() - globalQuotesUpdatedAt >= GLOBAL_QUOTE_REFRESH_MS
+    const targets = includeGlobal
+      ? [...watchlistState.items, ...GLOBAL_INSTRUMENTS]
+      : watchlistState.items
+    const fresh = await fetchAllQuotes(targets)
     quotes = mergeQuotes(quotes, fresh)
+    if (includeGlobal) globalQuotesUpdatedAt = Date.now()
     lastUpdatedAt = Date.now()
 
     // 若腾讯返回了真实中文名，同步回自选列表
@@ -296,9 +303,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return buildSnapshot()
   }
 
-  async function refreshQuotes(): Promise<SnapshotPayload> {
+  async function refreshQuotes(forceGlobal = false): Promise<SnapshotPayload> {
     if (refreshInFlight) return await refreshInFlight
-    refreshInFlight = fetchFullSnapshot().finally(() => {
+    refreshInFlight = fetchFullSnapshot(forceGlobal).finally(() => {
       refreshInFlight = null
     })
     return await refreshInFlight
@@ -352,13 +359,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   // 注册 Panel <-> Worker RPC 处理器
   registerHandler('finpulse.getSnapshot', async () => {
     if (lastUpdatedAt === 0) {
-      await refreshQuotes()
+      void refreshQuotes(true).catch((err) => log(`initial snapshot refresh failed: ${String(err)}`))
     }
     return buildSnapshot()
   })
 
   registerHandler('finpulse.refreshNow', async () => {
-    return await refreshQuotes()
+    return await refreshQuotes(true)
   })
 
   registerHandler('finpulse.getKline', async (input) => {
@@ -573,7 +580,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     })()
   })
   await updateStatusBars()
-  void refreshQuotes().catch((err) => log(`initial fetch failed: ${String(err)}`))
+  void refreshQuotes(true).catch((err) => log(`initial fetch failed: ${String(err)}`))
   restartPolling()
   log('FinPulse worker activated')
 }

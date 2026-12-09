@@ -33,11 +33,11 @@
     </header>
 
     <!-- 统一导航：宽窄屏共用“自选 / 图表 / A股 / 全球”切换 -->
-    <nav class="tv-mobile-tabs" role="tablist">
-      <button class="tv-m-tab active" data-tab="watchlist" role="tab">自选</button>
-      <button class="tv-m-tab" data-tab="chart" role="tab">图表</button>
-      <button class="tv-m-tab" data-tab="sectors" role="tab">A 股</button>
-      <button class="tv-m-tab" data-tab="global" role="tab">全球</button>
+    <nav class="tv-mobile-tabs" role="tablist" aria-label="FinPulse 视图">
+      <button class="tv-m-tab active" data-tab="watchlist" role="tab" aria-selected="true">自选</button>
+      <button class="tv-m-tab" data-tab="chart" role="tab" aria-selected="false">图表</button>
+      <button class="tv-m-tab" data-tab="sectors" role="tab" aria-selected="false">A 股</button>
+      <button class="tv-m-tab" data-tab="global" role="tab" aria-selected="false">全球</button>
     </nav>
 
     <!-- 主工作区：宽屏左右分栏（左 280px 自选 + 右侧主图表/全球看板），窄屏单栏切换 -->
@@ -215,7 +215,7 @@
     <!-- 底部状态信息条 -->
     <footer class="tv-statusbar">
       <span id="footer-status" class="num">等待同步...</span>
-      <span class="tv-statusbar-hint">底部状态栏实时联动 · Orca FinPulse</span>
+      <span class="tv-statusbar-hint">实时行情 · 自选与底部状态栏联动</span>
     </footer>
   </div>
 

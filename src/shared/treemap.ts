@@ -66,33 +66,35 @@ export function layoutTreemap(
   const flushRow = (): void => {
     if (row.length === 0) return
     const rowArea = rowWeights.reduce((sum, weight) => sum + weight, 0)
-    const horizontal = remainingWidth >= remainingHeight
-    const rowHeight = rowArea / (horizontal ? remainingWidth : remainingHeight)
-    let cursor = horizontal ? x : y
+    // 沿较短边铺一排；宽容器应为纵向列，否则会被拉成全宽条。
+    const vertical = remainingWidth >= remainingHeight
+    const side = vertical ? remainingHeight : remainingWidth
+    const thickness = rowArea / Math.max(side, 0.0001)
+    let cursor = vertical ? y : x
 
     for (const entry of row) {
-      const length = entry.weight / Math.max(rowHeight, 0.0001)
-      const tileWidth = horizontal ? length : rowHeight
-      const tileHeight = horizontal ? rowHeight : length
+      const length = entry.weight / Math.max(thickness, 0.0001)
+      const tileWidth = vertical ? thickness : length
+      const tileHeight = vertical ? length : thickness
       tiles.push({
         id: entry.item.id,
         label: entry.item.label,
         value: entry.item.value,
         changePercent: entry.item.changePercent,
-        x: horizontal ? cursor : x,
-        y: horizontal ? y : cursor,
+        x: vertical ? x : cursor,
+        y: vertical ? cursor : y,
         width: tileWidth,
         height: tileHeight,
       })
       cursor += length
     }
 
-    if (horizontal) {
-      y += rowHeight
-      remainingHeight -= rowHeight
+    if (vertical) {
+      x += thickness
+      remainingWidth -= thickness
     } else {
-      x += rowHeight
-      remainingWidth -= rowHeight
+      y += thickness
+      remainingHeight -= thickness
     }
     row = []
     rowWeights = []

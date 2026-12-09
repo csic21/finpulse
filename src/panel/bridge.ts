@@ -127,6 +127,8 @@ function buildMockQuotes(): Record<string, Quote> {
     'COMMODITY:BZ=F': [73.18, -0.94],
     'COMMODITY:SI=F': [31.25, 1.05],
     'CN:sh000001': [3356.8, 0.64],
+    'CN:sh000300': [4013.84, 0.49],
+    'CN:sh000688': [1366.16, 2.84],
     'CN:sz399006': [2245.1, 1.18],
     'IDX:^HSI': [19842.0, 0.92],
     'IDX:^N225': [39120.5, 0.45],
