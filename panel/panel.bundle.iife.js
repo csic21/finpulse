@@ -10594,7 +10594,7 @@
 		applyChartStyles();
 	}
 	function isWideSurface() {
-		return isEditorSurface();
+		return isEditorSurface() || window.location.pathname.endsWith("board.html");
 	}
 	function syncBoardControls() {
 		document.querySelectorAll("#interval-group .tv-bar-btn").forEach((button) => {
@@ -10623,7 +10623,7 @@
 	}
 	function applySurfaceMode() {
 		document.body.classList.toggle("is-editor-surface", isEditorSurface());
-		document.body.classList.toggle("is-board-surface", isEditorSurface());
+		document.body.classList.toggle("is-board-surface", isWideSurface());
 		if (snapshot) applyColorScheme();
 		const footerHint = document.querySelector(".tv-statusbar-hint");
 		if (footerHint) footerHint.textContent = isWideSurface() ? "宽屏看板 · 与自选和底部状态栏同步" : "实时行情 · 自选与底部状态栏联动";
@@ -10666,7 +10666,7 @@
 		priceEl.className = `tv-main-price is-${dir}`;
 		const changeEl = document.getElementById("hdr-change");
 		changeEl.textContent = quote ? `${fmtSigned(quote.change)} (${fmtSigned(quote.changePercent, "%")})` : "--";
-		changeEl.className = `tv-main-change is-${dir}`;
+		changeEl.className = `tv-main-change pill-${dir}`;
 		const stateEl = document.getElementById("hdr-state");
 		const stateTextEl = document.getElementById("hdr-state-text");
 		stateTextEl.textContent = quote ? (stealth ? {
@@ -10698,7 +10698,7 @@
 		const items = snapshot.watchlist.items;
 		document.getElementById("watchlist-count").textContent = loading ? "…" : String(items.length);
 		if (items.length === 0) {
-			container.innerHTML = loading ? `<div class="tv-list-loading"><span class="tv-spinner"></span><span>正在同步自选与行情…</span></div>` : `<div style="padding:24px 12px;text-align:center;color:var(--tv-text-muted);">暂无自选标的</div>`;
+			container.innerHTML = loading ? `<div class="tv-list-loading"><span class="tv-spinner"></span><span>正在同步自选与行情…</span></div>` : `<div class="tv-list-empty">暂无自选标的<small>在上方搜索代码、名称或拼音添加</small></div>`;
 			return;
 		}
 		container.innerHTML = items.map((inst) => {
@@ -10706,7 +10706,6 @@
 			const dir = directionClass(q?.changePercent);
 			const isSelected = snapshot.watchlist.selectedId === inst.id;
 			const isPinned = snapshot.watchlist.pinnedIds.includes(inst.id);
-			const changeText = q ? `现价 · ${MARKET_LABELS[inst.market]}` : "等待行情";
 			return `
         <article class="tv-stock-card ${isSelected ? "selected" : ""}" data-id="${escapeHtml(inst.id)}" title="${escapeHtml(`${inst.name} (${inst.code})`)}" tabindex="0" role="button" aria-label="${escapeHtml(`${inst.name} ${inst.code}`)}">
           <div class="tv-stock-main">
@@ -10715,10 +10714,7 @@
                 ${isPinned ? "<span class=\"tv-wl-pin-dot\" title=\"已钉选到底部状态栏\"></span>" : ""}
                 <span class="tv-wl-name">${escapeHtml(stealth ? inst.code : inst.name)}</span>
               </div>
-              <div class="tv-wl-sub num">
-                <span>${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</span>
-                ${isPinned ? "<span class=\"tv-stock-badge\">底部</span>" : ""}
-              </div>
+              <div class="tv-wl-sub num">${stealth ? inst.market : `${inst.code} · ${MARKET_LABELS[inst.market]}`}</div>
             </div>
 
             <div class="tv-stock-quote num">
@@ -10727,12 +10723,9 @@
             </div>
           </div>
 
-          <div class="tv-stock-foot">
-            <span class="tv-stock-change num">${changeText}</span>
-            <div class="tv-stock-actions">
-              <button class="tv-op-btn ${isPinned ? "pinned" : ""}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? "取消底部钉选" : "钉选到底部状态栏"}">${ICON_PIN}</button>
-              <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
-            </div>
+          <div class="tv-stock-actions">
+            <button class="tv-op-btn ${isPinned ? "pinned" : ""}" data-action="pin" data-id="${escapeHtml(inst.id)}" title="${isPinned ? "取消底部钉选" : "钉选到底部状态栏"}" aria-pressed="${isPinned}">${ICON_PIN}</button>
+            <button class="tv-op-btn danger" data-action="remove" data-id="${escapeHtml(inst.id)}" title="移除自选">${ICON_CLOSE}</button>
           </div>
         </article>
       `;
@@ -10821,7 +10814,7 @@
               <span class="tv-tr-code num">${isStealth() ? inst.market : inst.code}</span>
             </div>
             <div class="tv-tr-price num">${fmtPrice(q?.price)}</div>
-            <div class="tv-tr-pct num is-${dir}">${fmtSigned(q?.changePercent, "%")}</div>
+            <div class="tv-tr-pct num pill-${dir}">${fmtSigned(q?.changePercent, "%")}</div>
           </div>
         `;
 			}).join("");
@@ -11232,7 +11225,7 @@
 				},
 				textColor,
 				fontSize: 11,
-				fontFamily: "-apple-system, BlinkMacSystemFont, \"Trebuchet MS\", \"SF Pro Text\", \"PingFang SC\", Roboto, sans-serif",
+				fontFamily: "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", Roboto, sans-serif",
 				panes: {
 					enableResize: true,
 					separatorColor: axisColor,
@@ -11844,6 +11837,11 @@
 			if (chart) {
 				syncChartViewport();
 				chart.timeScale().fitContent();
+				const range = chart.timeScale().getVisibleLogicalRange();
+				if (range) chart.timeScale().setVisibleLogicalRange({
+					from: range.from - 4,
+					to: range.to
+				});
 			}
 			overlay.classList.add("hidden");
 		} catch (err) {
@@ -11899,7 +11897,7 @@
 				else if (activeBoard && !activeBoardData && !activeBoardLoading) openAShareBoard(activeBoard.code);
 				else loadBoardPreviews(boardData.boards);
 			} else if (boardDataError) loadAShareBoards(true);
-		} else if (window.innerWidth >= 760 && !isEditorSurface()) {
+		} else if (window.innerWidth >= 760 && !isWideSurface()) {
 			setMainView("chart");
 			loadChartData();
 		}
@@ -11909,7 +11907,7 @@
 		companyProfile = null;
 		writeBoardState();
 		renderAll();
-		if (isEditorSurface() || window.innerWidth < 760) setSurfaceTab("chart");
+		if (isWideSurface() || window.innerWidth < 760) setSurfaceTab("chart");
 		else setMainView("chart");
 		if (!id.startsWith("BK:")) loadCompanyProfile();
 		await loadChartData();
@@ -12187,7 +12185,7 @@
 			applySurfaceMode();
 			renderTopTape();
 			scheduleChartLayout();
-			if (window.innerWidth >= 760 && !isEditorSurface() && surfaceTab === "watchlist") ensureChart();
+			if (window.innerWidth >= 760 && !isWideSurface() && surfaceTab === "watchlist") ensureChart();
 		});
 		window.addEventListener("beforeunload", () => {
 			chart?.remove();
@@ -12216,7 +12214,7 @@
 			});
 		}
 		bindEvents();
-		setSurfaceTab(initialTabOverride ?? (isEditorSurface() ? "chart" : "watchlist"));
+		setSurfaceTab(initialTabOverride ?? (isWideSurface() ? "chart" : "watchlist"));
 		onThemeChange(() => {
 			applyChartStyles();
 			if (mainView === "sectors") renderSectors();
@@ -12259,12 +12257,12 @@
 			snapshot = await callWorker("finpulse.getSnapshot");
 			loading = false;
 			renderAll();
-			const initialTab = initialTabOverride ?? (isEditorSurface() ? "chart" : "watchlist");
+			const initialTab = initialTabOverride ?? (isWideSurface() ? "chart" : "watchlist");
 			setSurfaceTab(initialTab);
 			const selectedId = snapshot?.watchlist.selectedId ?? "";
 			const tasks = [];
 			if (!selectedId.startsWith("BK:")) tasks.push(loadCompanyProfile());
-			if (initialTab === "chart" || isEditorSurface() || window.innerWidth >= 760) tasks.push(loadChartData());
+			if (initialTab === "chart" || isWideSurface() || window.innerWidth >= 760) tasks.push(loadChartData());
 			await Promise.allSettled(tasks);
 		} catch (err) {
 			console.error("[finpulse] bootstrap failed", err instanceof Error ? err.stack || err.message : err);

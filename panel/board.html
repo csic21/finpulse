@@ -12,9 +12,17 @@
     <!-- 顶部全局行情脉搏条（宽屏常驻：大盘 + 黄金原油） -->
     <header class="tv-topbar">
       <div class="tv-brand">
-        <span class="tv-brand-dot"></span>
+        <span class="tv-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5.5-6.5 4 3L19 6"/><path d="M14.5 6H19v4.5"/></svg></span>
         <span id="brand-name" class="tv-brand-name">FinPulse</span>
       </div>
+
+      <!-- 主导航：与品牌、脉搏条、操作区同一行（宽屏），窄屏自动换行成整行分段控件 -->
+      <nav class="tv-mobile-tabs" role="tablist" aria-label="FinPulse 视图">
+        <button class="tv-m-tab active" data-tab="watchlist" role="tab" aria-selected="true">自选</button>
+        <button class="tv-m-tab" data-tab="chart" role="tab" aria-selected="false">图表</button>
+        <button class="tv-m-tab" data-tab="sectors" role="tab" aria-selected="false">A 股</button>
+        <button class="tv-m-tab" data-tab="global" role="tab" aria-selected="false">全球</button>
+      </nav>
 
       <div id="topbar-tape" class="tv-tape num"></div>
 
@@ -32,14 +40,6 @@
       </div>
     </header>
 
-    <!-- 统一导航：宽窄屏共用“自选 / 图表 / A股 / 全球”切换 -->
-    <nav class="tv-mobile-tabs" role="tablist" aria-label="FinPulse 视图">
-      <button class="tv-m-tab active" data-tab="watchlist" role="tab" aria-selected="true">自选</button>
-      <button class="tv-m-tab" data-tab="chart" role="tab" aria-selected="false">图表</button>
-      <button class="tv-m-tab" data-tab="sectors" role="tab" aria-selected="false">A 股</button>
-      <button class="tv-m-tab" data-tab="global" role="tab" aria-selected="false">全球</button>
-    </nav>
-
     <!-- 主工作区：左侧自选 + 右侧主图表/全球看板 -->
     <div class="tv-workspace">
       <aside id="pane-watchlist" class="tv-sidebar">
@@ -55,7 +55,7 @@
               id="add-input"
               class="tv-search-input"
               type="text"
-              placeholder="搜索代码 / 名称 / 拼音，如 by、比亚、茅台"
+              placeholder="代码 / 名称 / 拼音，如茅台"
               autocomplete="off"
               aria-autocomplete="list"
               aria-controls="search-suggestions"
@@ -63,13 +63,13 @@
             />
             <div id="search-suggestions" class="tv-search-suggestions hidden" role="listbox"></div>
           </div>
-          <button type="submit" class="tv-search-btn">+</button>
+          <button type="submit" class="tv-search-btn">添加</button>
         </form>
         <div id="add-error" class="tv-error hidden"></div>
 
         <div class="tv-list-header">
-          <span>自选行情</span>
-          <span class="text-right">最新 / 涨跌</span>
+          <span>标的</span>
+          <span class="text-right">最新价 · 涨跌幅</span>
         </div>
         <div id="watchlist-rows" class="tv-list-body"></div>
       </aside>
@@ -121,6 +121,7 @@
           </div>
 
           <div class="tv-chart-bar">
+            <span class="tv-bar-label">周期</span>
             <div id="interval-group" class="tv-btn-strip">
               <button class="tv-bar-btn" data-interval="5m">5分</button>
               <button class="tv-bar-btn" data-interval="15m">15分</button>
@@ -130,8 +131,7 @@
               <button class="tv-bar-btn" data-interval="1mo">月K</button>
             </div>
 
-            <div class="tv-bar-sep"></div>
-
+            <span class="tv-bar-label">指标</span>
             <div id="indicator-group" class="tv-btn-strip">
               <button class="tv-bar-btn active" data-ind="MA">MA</button>
               <button class="tv-bar-btn active" data-ind="VOL">VOL</button>
