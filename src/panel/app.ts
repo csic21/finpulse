@@ -131,6 +131,7 @@ let activeBoardLoading = false
 let activeBoardError = ''
 let boardStockRequestSeq = 0
 let boardHeatMetric: 'volume' | 'amount' | 'turnoverRate' = 'amount'
+let boardViewMode: 'heat' | 'rank' = 'heat'
 const boardStockPreviews = new Map<string, AShareBoardStock[]>()
 const boardStockPreviewInFlight = new Set<string>()
 let boardResizeObserver: ResizeObserver | null = null
@@ -1024,6 +1025,7 @@ function boardRenderKey(): string {
     boardDataLoading ? 1 : 0,
     boardDataError,
     boardHeatMetric,
+    boardViewMode,
     isStealth() ? 1 : 0,
     activeBoard?.code ?? '',
     activeBoard?.changePercent ?? 0,
@@ -1066,6 +1068,8 @@ function renderAShareBoardSection(): string {
   const boards = boardData?.boards ?? []
   const visibleBoards = selectHeatBoards(boards)
   const totalAmount = boards.reduce((sum, board) => sum + board.amount, 0)
+  const totalVolume = boards.reduce((sum, board) => sum + board.volume, 0)
+  const showRank = boardViewMode === 'rank' && !activeBoard
   const upCount = boards.filter((board) => board.changePercent > 0.005).length
   const downCount = boards.filter((board) => board.changePercent < -0.005).length
   return `
@@ -1077,7 +1081,9 @@ function renderAShareBoardSection(): string {
             <span class="tv-board-live-dot"></span>
             ${
               boards.length
-                ? `显示 ${visibleBoards.length} / 共 ${boards.length} 个板块`
+                ? showRank
+                  ? `按${boardMetricLabel()}排行前 ${Math.min(100, boards.length)} / 共 ${boards.length} 个板块`
+                  : `热力图显示前 ${visibleBoards.length} / 共 ${boards.length} 个板块`
                 : '同步行业行情'
             }
             · <span class="is-up">${upCount} 涨</span>
@@ -1086,7 +1092,11 @@ function renderAShareBoardSection(): string {
           </p>
         </div>
         <div class="tv-board-head-right">
-          <div class="tv-board-metric-switch" role="group" aria-label="热力图面积指标">
+          <div class="tv-board-metric-switch" role="group" aria-label="板块视图">
+            <button type="button" class="tv-board-metric ${boardViewMode === 'heat' ? 'active' : ''}" data-board-view="heat">热力图</button>
+            <button type="button" class="tv-board-metric ${boardViewMode === 'rank' ? 'active' : ''}" data-board-view="rank">排行·100</button>
+          </div>
+          <div class="tv-board-metric-switch" role="group" aria-label="热力图面积与排行指标">
             <button type="button" class="tv-board-metric ${boardHeatMetric === 'volume' ? 'active' : ''}" data-board-metric="volume">成交量</button>
             <button type="button" class="tv-board-metric ${boardHeatMetric === 'amount' ? 'active' : ''}" data-board-metric="amount">成交额</button>
             <button type="button" class="tv-board-metric ${boardHeatMetric === 'turnoverRate' ? 'active' : ''}" data-board-metric="turnoverRate">换手率</button>
@@ -1094,8 +1104,8 @@ function renderAShareBoardSection(): string {
         </div>
       </div>
       <div class="tv-board-heat-wrap">
-        <div class="tv-board-heat-shell ${activeBoard ? 'is-split' : ''}" data-board-heat>
-          ${boardTreemapHtml(boards)}
+        <div class="tv-board-heat-shell ${activeBoard ? 'is-split' : ''} ${showRank ? 'is-rank' : ''}" data-board-heat>
+          ${showRank ? renderBoardRankHtml(boards) : boardTreemapHtml(boards)}
         </div>
         ${
           activeBoard
@@ -1157,7 +1167,7 @@ function renderAShareBoardSection(): string {
             <span class="is-up heat-2">+1%</span>
             <span class="is-up heat-3">≥ +2.5%</span>
           </div>
-          <span class="num">成交额 ${fmtCompact(totalAmount)}</span>
+          <span class="num">合计成交量 ${fmtVolume(totalVolume)} · 成交额 ${fmtCompact(totalAmount)}</span>
         </div>
       </div>
     </section>
@@ -1235,6 +1245,89 @@ function formatBoardMetric(board: AShareBoard): string {
   if (boardHeatMetric === 'volume') return `成交 ${fmtVolume(board.volume)}`
   if (boardHeatMetric === 'turnoverRate') return `换手 ${fmtPercent(board.turnoverRate)}`
   return `成交额 ${fmtCompact(board.amount)}`
+}
+
+function boardMetricLabel(): string {
+  if (boardHeatMetric === 'volume') return '成交量'
+  if (boardHeatMetric === 'turnoverRate') return '换手率'
+  return '成交额'
+}
+
+/** 量化排行按当前指标全量排序；热力图只画头部是可读性选择，排行表给全量前 100。 */
+function sortedBoardsForRank(boards: AShareBoard[]): AShareBoard[] {
+  return [...boards]
+    .filter((board) => boardHeatValue(board) > 0)
+    .sort((a, b) => boardHeatValue(b) - boardHeatValue(a))
+}
+
+function renderBoardRankHtml(boards: AShareBoard[]): string {
+  const ranked = sortedBoardsForRank(boards).slice(0, 100)
+  const maxValue = ranked.length ? boardHeatValue(ranked[0]) : 0
+  const rows = ranked
+    .map((board, index) => {
+      const dir = directionClass(board.changePercent)
+      const share =
+        maxValue > 0 ? Math.max(2, Math.round((boardHeatValue(board) / maxValue) * 100)) : 0
+      return `
+        <button type="button" class="tv-quant-row ${index < 3 ? 'is-top' : ''}" data-board-id="${escapeHtml(board.code)}" title="${escapeHtml(`${board.name} ${fmtSigned(board.changePercent, '%')} · 成交量 ${fmtVolume(board.volume)} · 成交额 ${fmtCompact(board.amount)}`)}" aria-label="${escapeHtml(`${board.name}，涨跌 ${fmtSigned(board.changePercent, '%')}`)}">
+          <span class="tv-quant-ranknum num">${index + 1}</span>
+          <span class="tv-quant-name">
+            <strong>${escapeHtml(board.name)}</strong>
+            <small class="num">${escapeHtml(board.code)}</small>
+            <i class="tv-quant-bar" aria-hidden="true"><em style="width:${share}%"></em></i>
+          </span>
+          <span class="tv-quant-pct num is-${dir}">${fmtSigned(board.changePercent, '%')}</span>
+          <span class="tv-quant-cell num">${fmtVolume(board.volume)}</span>
+          <span class="tv-quant-cell num">${fmtCompact(board.amount)}</span>
+          <span class="tv-quant-cell tv-quant-turn num">${fmtPercent(board.turnoverRate)}</span>
+          <span class="tv-quant-cell tv-quant-flow num ${board.netInflow >= 0 ? 'is-up' : 'is-down'}">${board.netInflow >= 0 ? '+' : ''}${fmtCompact(board.netInflow)}</span>
+        </button>
+      `
+    })
+    .join('')
+  return `
+    <div class="tv-quant-rank">
+      <div class="tv-quant-head">
+        <span>量化排行 · 按${escapeHtml(boardMetricLabel())}（共 ${boards.length} 个行业板块）</span>
+        <button type="button" class="tv-board-action" data-board-export>导出 CSV</button>
+      </div>
+      <div class="tv-quant-cols" aria-hidden="true">
+        <span class="text-right">#</span><span>板块</span><span class="text-right">涨跌幅</span>
+        <span class="text-right">成交量</span><span class="text-right">成交额</span>
+        <span class="text-right tv-quant-turn">换手率</span><span class="text-right tv-quant-flow">主力净流入</span>
+      </div>
+      <div class="tv-quant-body">
+        ${rows || '<div class="tv-quant-empty">暂无板块行情，稍后同步</div>'}
+      </div>
+    </div>
+  `
+}
+
+function exportBoardsCsv(): void {
+  const boards = sortedBoardsForRank(boardData?.boards ?? [])
+  if (!boards.length) return
+  const lines = [
+    '代码,板块,涨跌幅%,成交量(手),成交额(元),换手率%,主力净流入(元)',
+    ...boards.map((board) =>
+      [
+        board.code,
+        `"${board.name.replace(/"/g, '')}"`,
+        board.changePercent.toFixed(2),
+        Math.round(board.volume),
+        Math.round(board.amount),
+        board.turnoverRate.toFixed(2),
+        Math.round(board.netInflow),
+      ].join(',')
+    ),
+  ]
+  const blob = new Blob([`\ufeff${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')
+  link.download = `finpulse-boards-${stamp}.csv`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
 function renderBoardStockHeat(stocks: AShareBoardStock[]): string {
@@ -2351,6 +2444,16 @@ function bindEvents(): void {
 
   document.getElementById('sector-groups')!.addEventListener('click', (e) => {
     const target = e.target as HTMLElement
+    const boardView = target.closest<HTMLButtonElement>('[data-board-view]')
+    if (boardView) {
+      boardViewMode = boardView.getAttribute('data-board-view') === 'rank' ? 'rank' : 'heat'
+      renderSectors()
+      return
+    }
+    if (target.closest('[data-board-export]')) {
+      exportBoardsCsv()
+      return
+    }
     const boardMetric = target.closest<HTMLButtonElement>('[data-board-metric]')
     if (boardMetric) {
       const metric = boardMetric.getAttribute('data-board-metric')

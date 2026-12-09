@@ -2041,7 +2041,7 @@ async function fetchEastmoneyRows(query, count) {
 	return Array.isArray(json.data?.diff) ? json.data.diff : [];
 }
 async function loadBoards() {
-	const boards = (await fetchEastmoneyRows(INDUSTRY_FS, 120)).map(parseBoard).filter((board) => Boolean(board));
+	const boards = (await fetchEastmoneyRows(INDUSTRY_FS, 300)).map(parseBoard).filter((board) => Boolean(board));
 	if (boards.length === 0) throw new Error("No A-share industry boards returned");
 	const payload = {
 		boards,

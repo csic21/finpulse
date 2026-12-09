@@ -157,7 +157,8 @@ async function fetchEastmoneyRows(
 }
 
 async function loadBoards(): Promise<AShareBoardsPayload> {
-  const rows = await fetchEastmoneyRows(INDUSTRY_FS, 120)
+  // 一次取全行业板块（总数百余个）：热力图只画头部，但全市场成交量/成交额合计与排行 100 都依赖全量。
+  const rows = await fetchEastmoneyRows(INDUSTRY_FS, 300)
   const boards = rows
     .map(parseBoard)
     .filter((board): board is AShareBoard => Boolean(board))
