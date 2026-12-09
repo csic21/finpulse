@@ -1974,7 +1974,7 @@ function eastmoneyHosts() {
 async function fetchWithRetry(url) {
 	let lastError = null;
 	for (const host of eastmoneyHosts()) {
-		const candidate = url.replace(EASTMONEY_LIST_URL, `${host}/api/qt/clist/get`);
+		const candidate = url.replace("https://push2.eastmoney.com", host);
 		try {
 			const res = await fetchWithTimeout(candidate);
 			if (res.ok) return res;
@@ -2040,13 +2040,48 @@ async function fetchEastmoneyRows(query, count) {
 	const json = await res.json();
 	return Array.isArray(json.data?.diff) ? json.data.diff : [];
 }
+const INDEX_TOTAL_SECIDS = [
+	"1.000001",
+	"0.399001",
+	"0.899050"
+];
+/**
+* 全市场当日累计成交额/成交量：上证指数+深证成指+北证50 的指数成交额（f48）/成交量（f47）之和。
+* 行业板块共 496 个且含一、二、三级嵌套（如 电子⊃半导体⊃数字芯片设计），板块求和会重复计算，
+* 实测会高估到约 2.3 倍，故合计必须走指数口径。任一指数失败则整体放弃，避免半截合计误导。
+*/
+async function fetchIndexTotals() {
+	try {
+		const results = await Promise.all(INDEX_TOTAL_SECIDS.map(async (secid) => {
+			const json = await (await fetchWithRetry(`https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=f47,f48&ut=bd1d9ddb04089700cf9c27f6f7426281`)).json();
+			const amount = finiteNumber(json.data?.f48);
+			const volume = finiteNumber(json.data?.f47);
+			return amount > 0 && volume > 0 ? {
+				amount,
+				volume
+			} : null;
+		}));
+		if (results.some((item) => !item)) return null;
+		return {
+			totalAmount: results.reduce((sum, item) => sum + (item?.amount ?? 0), 0),
+			totalVolume: results.reduce((sum, item) => sum + (item?.volume ?? 0), 0)
+		};
+	} catch {
+		return null;
+	}
+}
 async function loadBoards() {
-	const boards = (await fetchEastmoneyRows(INDUSTRY_FS, 300)).map(parseBoard).filter((board) => Boolean(board));
+	const [rows, totals] = await Promise.all([fetchEastmoneyRows(INDUSTRY_FS, 100), fetchIndexTotals()]);
+	const boards = rows.map(parseBoard).filter((board) => Boolean(board));
 	if (boards.length === 0) throw new Error("No A-share industry boards returned");
 	const payload = {
 		boards,
 		updatedAt: Date.now(),
-		source: "eastmoney"
+		source: "eastmoney",
+		...totals ? {
+			totalAmount: totals.totalAmount,
+			totalVolume: totals.totalVolume
+		} : {}
 	};
 	persistBoards?.(payload);
 	return payload;

@@ -1067,8 +1067,13 @@ function observeBoardHeat(): void {
 function renderAShareBoardSection(): string {
   const boards = boardData?.boards ?? []
   const visibleBoards = selectHeatBoards(boards)
-  const totalAmount = boards.reduce((sum, board) => sum + board.amount, 0)
-  const totalVolume = boards.reduce((sum, board) => sum + board.volume, 0)
+  // 合计优先用指数口径（沪+深+北三指数成交额之和）；缺失时回退板块求和，但板块含嵌套会重复计算，须标注口径。
+  const hasIndexTotals =
+    typeof boardData?.totalAmount === 'number' && typeof boardData?.totalVolume === 'number'
+  const totalAmount =
+    boardData?.totalAmount ?? boards.reduce((sum, board) => sum + board.amount, 0)
+  const totalVolume =
+    boardData?.totalVolume ?? boards.reduce((sum, board) => sum + board.volume, 0)
   const showRank = boardViewMode === 'rank' && !activeBoard
   const upCount = boards.filter((board) => board.changePercent > 0.005).length
   const downCount = boards.filter((board) => board.changePercent < -0.005).length
@@ -1167,7 +1172,7 @@ function renderAShareBoardSection(): string {
             <span class="is-up heat-2">+1%</span>
             <span class="is-up heat-3">≥ +2.5%</span>
           </div>
-          <span class="num">合计成交量 ${fmtVolume(totalVolume)} · 成交额 ${fmtCompact(totalAmount)}</span>
+          <span class="num">${hasIndexTotals ? '全A成交量' : '板块合计(含嵌套)成交量'} ${fmtVolume(totalVolume)} · 成交额 ${fmtCompact(totalAmount)}</span>
         </div>
       </div>
     </section>

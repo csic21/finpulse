@@ -78,7 +78,7 @@ function eastmoneyHosts(): string[] {
 async function fetchWithRetry(url: string): Promise<Response> {
   let lastError: unknown = null
   for (const host of eastmoneyHosts()) {
-    const candidate = url.replace(EASTMONEY_LIST_URL, `${host}/api/qt/clist/get`)
+    const candidate = url.replace('https://push2.eastmoney.com', host)
     try {
       const res = await fetchWithTimeout(candidate)
       if (res.ok) return res
@@ -156,17 +156,53 @@ async function fetchEastmoneyRows(
   return Array.isArray(json.data?.diff) ? json.data.diff : []
 }
 
+const INDEX_TOTAL_SECIDS = ['1.000001', '0.399001', '0.899050'] as const
+
+/**
+ * 全市场当日累计成交额/成交量：上证指数+深证成指+北证50 的指数成交额（f48）/成交量（f47）之和。
+ * 行业板块共 496 个且含一、二、三级嵌套（如 电子⊃半导体⊃数字芯片设计），板块求和会重复计算，
+ * 实测会高估到约 2.3 倍，故合计必须走指数口径。任一指数失败则整体放弃，避免半截合计误导。
+ */
+async function fetchIndexTotals(): Promise<{ totalAmount: number; totalVolume: number } | null> {
+  try {
+    const results = await Promise.all(
+      INDEX_TOTAL_SECIDS.map(async (secid) => {
+        const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=f47,f48&ut=bd1d9ddb04089700cf9c27f6f7426281`
+        const res = await fetchWithRetry(url)
+        const json = (await res.json()) as { data?: { f47?: number; f48?: number } }
+        const amount = finiteNumber(json.data?.f48)
+        const volume = finiteNumber(json.data?.f47)
+        return amount > 0 && volume > 0 ? { amount, volume } : null
+      })
+    )
+    if (results.some((item) => !item)) return null
+    return {
+      totalAmount: results.reduce((sum, item) => sum + (item?.amount ?? 0), 0),
+      totalVolume: results.reduce((sum, item) => sum + (item?.volume ?? 0), 0),
+    }
+  } catch {
+    return null
+  }
+}
+
 async function loadBoards(): Promise<AShareBoardsPayload> {
-  // 一次取全行业板块（总数百余个）：热力图只画头部，但全市场成交量/成交额合计与排行 100 都依赖全量。
-  const rows = await fetchEastmoneyRows(INDUSTRY_FS, 300)
+  // 注意：clist 单页上限 100 行（pz 写更大也只返回 100），且按成交额倒序，正好覆盖排行前 100；
+  // 全市场合计另走指数口径，不再依赖分页取全量板块求和。
+  const [rows, totals] = await Promise.all([
+    fetchEastmoneyRows(INDUSTRY_FS, 100),
+    fetchIndexTotals(),
+  ])
   const boards = rows
     .map(parseBoard)
     .filter((board): board is AShareBoard => Boolean(board))
   if (boards.length === 0) throw new Error('No A-share industry boards returned')
-  const payload = {
+  const payload: AShareBoardsPayload = {
     boards,
     updatedAt: Date.now(),
     source: 'eastmoney' as const,
+    ...(totals
+      ? { totalAmount: totals.totalAmount, totalVolume: totals.totalVolume }
+      : {}),
   }
   persistBoards?.(payload)
   return payload

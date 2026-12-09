@@ -9742,10 +9742,14 @@
 		}
 	];
 	function buildPreviewBoardsPayload() {
+		const boards = PREVIEW_BOARD_SEEDS.map((item) => item.board);
+		const topLevel = boards.filter((board) => board.code !== "BK1036");
 		return {
-			boards: PREVIEW_BOARD_SEEDS.map((item) => item.board),
+			boards,
 			updatedAt: Date.now(),
-			source: "eastmoney"
+			source: "eastmoney",
+			totalAmount: topLevel.reduce((sum, board) => sum + board.amount, 0),
+			totalVolume: topLevel.reduce((sum, board) => sum + board.volume, 0)
 		};
 	}
 	function buildPreviewBoardPayload(code) {
@@ -10900,8 +10904,9 @@
 	function renderAShareBoardSection() {
 		const boards = boardData?.boards ?? [];
 		const visibleBoards = selectHeatBoards(boards);
-		const totalAmount = boards.reduce((sum, board) => sum + board.amount, 0);
-		const totalVolume = boards.reduce((sum, board) => sum + board.volume, 0);
+		const hasIndexTotals = typeof boardData?.totalAmount === "number" && typeof boardData?.totalVolume === "number";
+		const totalAmount = boardData?.totalAmount ?? boards.reduce((sum, board) => sum + board.amount, 0);
+		const totalVolume = boardData?.totalVolume ?? boards.reduce((sum, board) => sum + board.volume, 0);
 		const showRank = boardViewMode === "rank" && !activeBoard;
 		const upCount = boards.filter((board) => board.changePercent > .005).length;
 		const downCount = boards.filter((board) => board.changePercent < -.005).length;
@@ -10972,7 +10977,7 @@
             <span class="is-up heat-2">+1%</span>
             <span class="is-up heat-3">≥ +2.5%</span>
           </div>
-          <span class="num">合计成交量 ${fmtVolume(totalVolume)} · 成交额 ${fmtCompact(totalAmount)}</span>
+          <span class="num">${hasIndexTotals ? "全A成交量" : "板块合计(含嵌套)成交量"} ${fmtVolume(totalVolume)} · 成交额 ${fmtCompact(totalAmount)}</span>
         </div>
       </div>
     </section>

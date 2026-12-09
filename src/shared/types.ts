@@ -86,6 +86,12 @@ export interface AShareBoardsPayload {
   boards: AShareBoard[]
   updatedAt: number
   source: 'eastmoney'
+  /**
+   * 全市场当日累计成交额/成交量（元/手），口径为上证指数+深证成指+北证50 指数成交额之和。
+   * 行业板块列表含一、二、三级嵌套板块，直接求和会重复计算，故合计不从 boards 汇总。缺失时前端回退板块求和并标注。
+   */
+  totalAmount?: number
+  totalVolume?: number
 }
 
 export interface AShareBoardPayload {

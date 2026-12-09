@@ -320,10 +320,15 @@ const PREVIEW_BOARD_SEEDS: Array<{
 ]
 
 function buildPreviewBoardsPayload(): AShareBoardsPayload {
+  const boards = PREVIEW_BOARD_SEEDS.map((item) => item.board)
+  // 演示种子里半导体是电子的子集，合计按真实口径只算顶层演示板块，避免演示截图里出现重复计算的合计。
+  const topLevel = boards.filter((board) => board.code !== 'BK1036')
   return {
-    boards: PREVIEW_BOARD_SEEDS.map((item) => item.board),
+    boards,
     updatedAt: Date.now(),
     source: 'eastmoney',
+    totalAmount: topLevel.reduce((sum, board) => sum + board.amount, 0),
+    totalVolume: topLevel.reduce((sum, board) => sum + board.volume, 0),
   }
 }
 
