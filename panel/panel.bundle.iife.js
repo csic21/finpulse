@@ -11613,7 +11613,7 @@
 		const paneWidth = chart.paneSize(0).width;
 		if (paneWidth <= 0) return;
 		const ratio = Math.max(.1, Math.min(1, anchorX / paneWidth));
-		const scale = Math.exp(-steps * .25);
+		const scale = Math.exp(steps * .25);
 		const nextWidth = Math.max(6, Math.min(chartBars.length + 10, (current.to - current.from) * scale));
 		if (Math.abs(nextWidth - (current.to - current.from)) < .01) return;
 		const nextFrom = current.from + (current.to - current.from) * ratio - nextWidth * ratio;

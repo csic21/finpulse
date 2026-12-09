@@ -1859,7 +1859,8 @@ function zoomChartAt(anchorX: number, steps: number): void {
   const paneWidth = chart.paneSize(0).width
   if (paneWidth <= 0) return
   const ratio = Math.max(0.1, Math.min(1, anchorX / paneWidth))
-  const scale = Math.exp(-steps * 0.25)
+  // 滚轮方向按使用习惯取反：下滚（steps>0）放大、上滚缩小，与默认金融图表相反。
+  const scale = Math.exp(steps * 0.25)
   const nextWidth = Math.max(6, Math.min(chartBars.length + 10, (current.to - current.from) * scale))
   if (Math.abs(nextWidth - (current.to - current.from)) < 0.01) return
   const anchorLogical = current.from + (current.to - current.from) * ratio
