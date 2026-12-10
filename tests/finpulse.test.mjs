@@ -8,7 +8,13 @@ import {
   parseUserSymbol,
   resolveEtfTrackingIndex,
 } from '../src/shared/catalog.ts'
-import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
+import {
+  calculateKDJ,
+  calculateMACD,
+  calculateSMA,
+  sanitizeVolumeValues,
+  summarizeIndicators,
+} from '../src/shared/indicators.ts'
 import { normalizeSettings } from '../src/shared/settings.ts'
 import {
   dedupeSuggestions,
@@ -575,6 +581,23 @@ test('ETF 跟踪标的解析：代码优先、名称次之，未知主题 ETF �
     currency: 'CNY',
   })
   assert.equal(stock, null)
+})
+
+test('成交量离群值封顶：Yahoo 单位跳变不再压扁其余柱子，正常序列不变', () => {
+  // 复现上证指数 Yahoo 兜底：历史约 46 万，当日 21 亿（单位不一致）
+  const yahooLike = [...Array.from({ length: 242 }, (_, i) => 400_000 + (i % 7) * 30_000), 2_172_455_724]
+  const capped = sanitizeVolumeValues(yahooLike)
+  assert.equal(capped.length, yahooLike.length)
+  assert.ok(capped[capped.length - 1] < 10_000_000, `last=${capped[capped.length - 1]}`)
+  assert.equal(capped[0], yahooLike[0])
+  assert.equal(capped[100], yahooLike[100])
+
+  const normal = Array.from({ length: 60 }, (_, i) => 10_000 + (i % 25) * 3_000)
+  assert.deepEqual(sanitizeVolumeValues(normal), normal)
+
+  assert.deepEqual(sanitizeVolumeValues([1, 2, 3]), [1, 2, 3])
+  assert.deepEqual(sanitizeVolumeValues([0, -5, Number.NaN, 100]), [0, 0, 0, 100])
+  assert.deepEqual(sanitizeVolumeValues([]), [])
 })
 
 test('图表为主图保留可操作空间并按高度收起副图', () => {

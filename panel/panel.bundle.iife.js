@@ -8297,6 +8297,25 @@
 		return JSON.stringify(document);
 	}
 	// src/shared/indicators.ts
+	/**
+	* 压缩成交量序列中的极端离群值，供副图渲染使用（不修改原始行情数据）。
+	*
+	* Yahoo 兜底源对部分 A 股指数（如上证 000001.SS）会出现单位跳变：历史 bar 的
+	* volume 约 4.6 万（万手口径），当日 bar 却是 21 亿（股口径），两者在同一序列
+	* 里差数千倍，会把自动缩放撑爆、其余所有柱子压成贴地横线。此处按正值序列的
+	* P90×3 封顶：正常行情的最大值与 P90 之比通常 < 3，不受影响；只有单位跳变或
+	* 单日异常巨量时才把离群柱压到封顶值，保证其余柱子的相对高低仍可读。
+	*/
+	function sanitizeVolumeValues(values) {
+		const positives = values.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+		if (positives.length < 8) return values.map((value) => Number.isFinite(value) && value > 0 ? value : 0);
+		const cap = positives[Math.floor(.9 * (positives.length - 1))] * 3;
+		if (positives[positives.length - 1] <= cap) return values.map((value) => Number.isFinite(value) && value > 0 ? value : 0);
+		return values.map((value) => {
+			if (!Number.isFinite(value) || value <= 0) return 0;
+			return Math.min(value, cap);
+		});
+	}
 	function calculateSMA(values, period) {
 		const result = new Array(values.length).fill(null);
 		if (period <= 0 || values.length < period) return result;
@@ -11712,9 +11731,10 @@
 		];
 		const syncVolume = () => {
 			if (!volumeSeries) return;
+			const displayVolumes = sanitizeVolumeValues(chartBars.map((bar) => bar.volume));
 			const volumes = chartBars.map((bar, index) => ({
 				time: toChartTime(bar.timestamp),
-				value: bar.volume,
+				value: displayVolumes[index],
 				color: (index > 0 ? bar.close >= chartBars[index - 1].close : bar.close >= bar.open) ? withAlpha(candleColors.up, .5) : withAlpha(candleColors.down, .5)
 			}));
 			volumeSeries.applyOptions({ visible: activeIndicators.has("VOL") });

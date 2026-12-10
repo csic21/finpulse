@@ -15,6 +15,7 @@ import {
   calculateKDJ,
   calculateMACD,
   calculateSMA,
+  sanitizeVolumeValues,
   summarizeIndicators,
 } from '../shared/indicators.ts'
 import type {
@@ -1957,9 +1958,10 @@ function syncIndicatorSeries(options: { allowAdd?: boolean } = {}): void {
   const maPeriods = [5, 10, 20, 60]
   const syncVolume = (): void => {
     if (!volumeSeries) return
+    const displayVolumes = sanitizeVolumeValues(chartBars.map((bar) => bar.volume))
     const volumes = chartBars.map((bar, index) => ({
       time: toChartTime(bar.timestamp),
-      value: bar.volume,
+      value: displayVolumes[index],
       color:
         (index > 0 ? bar.close >= chartBars[index - 1].close : bar.close >= bar.open)
           ? withAlpha(candleColors.up, 0.5)
