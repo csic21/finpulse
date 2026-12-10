@@ -431,6 +431,25 @@ function ratio(value: number | null | undefined, suffix = '%'): string {
 
 function valuationCards(profile: CompanyProfile): ValuationMetric[] {
   const f = profile.fundamentals
+  if (profile.market === 'ETF') {
+    const u = profile.underlying
+    return [
+      { label: '跟踪标的', value: u ? u.name : '--', hint: u?.code },
+      {
+        label: '标的PE-TTM',
+        value: typeof u?.peTtm === 'number' ? `${u.peTtm.toFixed(2)}x` : '--',
+        hint: u ? '指数口径' : '未映射宽基',
+      },
+      { label: 'ETF规模', value: compactNumber(f?.marketCap), hint: profile.currency },
+      {
+        label: '标的点位',
+        value:
+          typeof u?.price === 'number'
+            ? u.price.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+            : '--',
+      },
+    ]
+  }
   return [
     { label: '总市值', value: compactNumber(f?.marketCap), hint: profile.currency },
     {
@@ -496,8 +515,28 @@ function renderResearch(): void {
     button.setAttribute('aria-selected', String(active))
   })
 
+  if (inst?.market === 'INDEX') {
+    const quote = snapshot?.quotes[inst.id]
+    const pe =
+      typeof quote?.trailingPE === 'number' ? `${quote.trailingPE.toFixed(2)}x` : '--'
+    body.innerHTML = `
+      <div class="tv-valuation-grid">
+        <div class="tv-valuation-cell">
+          <span class="tv-valuation-label">指数PE-TTM</span>
+          <span class="tv-valuation-value num">${escapeHtml(pe)}</span>
+          <span class="tv-valuation-hint">腾讯行情口径</span>
+        </div>
+        <div class="tv-valuation-cell">
+          <span class="tv-valuation-label">点位</span>
+          <span class="tv-valuation-value num">${quote ? quote.price.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '--'}</span>
+        </div>
+      </div>
+      <p class="tv-company-description">指数本身没有公司财务报表；PE 为成分股整体估值口径，与个股 PE-TTM 计算口径可能不同。</p>`
+    meta.textContent = `${inst.name} · 指数PE · 来源 腾讯行情`
+    return
+  }
   if (!isEntity) {
-    body.innerHTML = `<div class="tv-research-empty">指数、商品与 ETF 暂无公司财务口径，可继续查看行情与图表。</div>`
+    body.innerHTML = `<div class="tv-research-empty">商品暂无财务与估值口径，可继续查看行情与图表。</div>`
     meta.textContent = '市场资料'
     return
   }
@@ -520,8 +559,43 @@ function renderResearch(): void {
   const profile = companyProfile
   const fundamentals = profile.fundamentals
   if (activeResearchTab === 'finance') {
-    body.innerHTML = fundamentals
-      ? `<div class="tv-finance-scroll" tabindex="0" role="region" aria-label="财务指标">
+    if (inst.market === 'ETF') {
+      const u = profile.underlying
+      if (!u) {
+        body.innerHTML = `<div class="tv-research-empty">ETF 本身没有上市公司财务报表；该 ETF 未映射到宽基标的指数，暂无标的 PE 口径（主题/商品 ETF 需另行接入跟踪标的）。</div>`
+      } else {
+        const rows: Array<[string, string]> = [
+          ['跟踪标的', `${u.name}（${u.code}）`],
+          ['标的PE-TTM', typeof u.peTtm === 'number' ? `${u.peTtm.toFixed(2)}x` : '--'],
+          [
+            '标的点位',
+            typeof u.price === 'number'
+              ? u.price.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+              : '--',
+          ],
+          ['ETF规模', compactNumber(fundamentals?.marketCap)],
+        ]
+        body.innerHTML = `<div class="tv-finance-scroll" tabindex="0" role="region" aria-label="标的估值">
+          <table class="tv-finance-table">
+            <caption>标的估值 · ${escapeHtml(u.name)}</caption>
+            <thead>
+              <tr><th scope="col">指标</th><th scope="col">数值</th></tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  ([label, value]) =>
+                    `<tr><th scope="row">${escapeHtml(label)}</th><td class="num">${escapeHtml(value)}</td></tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+          <p class="tv-company-description">PE 为跟踪标的指数口径（腾讯行情），不是基金自身估值；ETF 本身无营收/净利润等公司财务指标。</p>
+        </div>`
+      }
+    } else {
+      body.innerHTML = fundamentals
+        ? `<div class="tv-finance-scroll" tabindex="0" role="region" aria-label="财务指标">
           <table class="tv-finance-table">
             <caption>财务摘要 · ${escapeHtml(reportLabel(profile))}</caption>
             <thead>
@@ -532,7 +606,8 @@ function renderResearch(): void {
             </tbody>
           </table>
         </div>`
-      : `<div class="tv-research-empty">暂无可用的财务报表数据。</div>`
+        : `<div class="tv-research-empty">暂无可用的财务报表数据。</div>`
+    }
   } else if (activeResearchTab === 'news') {
     body.innerHTML = profile.news.length
       ? `<ul class="tv-news-list">
@@ -564,10 +639,10 @@ function renderResearch(): void {
       <div class="tv-valuation-grid">${valuation}</div>
       <div class="tv-company-copy">
         <div class="tv-company-title-row">
-          <span class="tv-section-title">公司资料</span>
+          <span class="tv-section-title">${profile.market === 'ETF' ? '标的与简介' : '公司资料'}</span>
           ${profile.profile.industry ? `<span class="tv-company-industry">${escapeHtml(profile.profile.industry)}</span>` : ''}
         </div>
-        <p class="tv-company-description">${escapeHtml(profile.profile.description || '暂无公司简介，财务与资讯数据仍可查看。')}</p>
+        <p class="tv-company-description">${escapeHtml(profile.profile.description || (profile.market === 'ETF' ? (profile.underlying ? `ETF 跟踪 ${profile.underlying.name}（${profile.underlying.code}）；标的PE-TTM 为指数口径（腾讯行情）。` : 'ETF 跟踪标的未映射宽基指数，暂无标的 PE。') : '暂无公司简介，财务与资讯数据仍可查看。'))}</p>
         ${profile.profile.website ? `<a class="tv-company-site" href="${escapeAttribute(profile.profile.website)}" target="_blank" rel="noopener noreferrer">访问官网 ↗</a>` : ''}
       </div>
       ${
@@ -596,7 +671,10 @@ function renderResearch(): void {
         : profile.sources.fundamentals === 'tencent'
           ? '腾讯行情'
         : '公开数据'
-  meta.textContent = `${reportLabel(profile)} · ${profile.currency} · 来源 ${sourceLabel}`
+  meta.textContent =
+    profile.market === 'ETF' && profile.underlying
+      ? `${profile.underlying.name} · 标的PE-TTM · 来源 腾讯行情`
+      : `${reportLabel(profile)} · ${profile.currency} · 来源 ${sourceLabel}`
   document.getElementById('btn-research-retry')?.addEventListener('click', () => {
     void loadCompanyProfile()
   })

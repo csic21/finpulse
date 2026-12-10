@@ -6,6 +6,7 @@ import {
   canonicalInstrumentId,
   normalizeUsSymbol,
   parseUserSymbol,
+  resolveEtfTrackingIndex,
 } from '../src/shared/catalog.ts'
 import { calculateKDJ, calculateMACD, calculateSMA, summarizeIndicators } from '../src/shared/indicators.ts'
 import { normalizeSettings } from '../src/shared/settings.ts'
@@ -509,6 +510,71 @@ test('腾讯行情缺失 PE/PB 时不会向快照写入显式 undefined', async 
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('ETF 跟踪标的解析：代码优先、名称次之，未知主题 ETF 不臆测', () => {
+  const byCode = resolveEtfTrackingIndex({
+    id: 'CN:sh510300',
+    code: '510300',
+    name: 'SH510300',
+    market: 'ETF',
+    tencentSymbol: 'sh510300',
+    eastmoneySecId: '1.510300',
+    yahooSymbol: '510300.SS',
+    currency: 'CNY',
+  })
+  assert.equal(byCode?.code, '000300')
+  assert.equal(byCode?.tencentSymbol, 'sh000300')
+
+  const byName = resolveEtfTrackingIndex({
+    id: 'CN:sz159919',
+    code: '159919',
+    name: '沪深300ETF嘉实',
+    market: 'ETF',
+    yahooSymbol: '159919.SZ',
+    currency: 'CNY',
+  })
+  assert.equal(byName?.code, '000300')
+
+  const gem50 = resolveEtfTrackingIndex({
+    id: 'CN:sz159949',
+    code: '159949',
+    name: '创业板50ETF华安',
+    market: 'ETF',
+    yahooSymbol: '159949.SZ',
+    currency: 'CNY',
+  })
+  assert.equal(gem50?.code, '399673')
+
+  const gem = resolveEtfTrackingIndex({
+    id: 'CN:sz159915',
+    code: '159915',
+    name: '创业板ETF易方达',
+    market: 'ETF',
+    yahooSymbol: '159915.SZ',
+    currency: 'CNY',
+  })
+  assert.equal(gem?.code, '399006')
+
+  const unknownThematic = resolveEtfTrackingIndex({
+    id: 'CN:sh588170',
+    code: '588170',
+    name: '科创半导体ETF华夏',
+    market: 'ETF',
+    yahooSymbol: '588170.SS',
+    currency: 'CNY',
+  })
+  assert.equal(unknownThematic, null)
+
+  const stock = resolveEtfTrackingIndex({
+    id: 'CN:sh600519',
+    code: '600519',
+    name: '贵州茅台',
+    market: 'CN',
+    yahooSymbol: '600519.SS',
+    currency: 'CNY',
+  })
+  assert.equal(stock, null)
 })
 
 test('图表为主图保留可操作空间并按高度收起副图', () => {

@@ -287,4 +287,38 @@ test('腾讯快照补齐 A 股 PE/PB/市值，且不影响 F10 财务', () => {
   assert.equal(profile.fundamentals?.peTtm, 22.97)
   assert.equal(profile.fundamentals?.pbTtm, 6.96)
   assert.equal(profile.sources.fundamentals, 'eastmoney')
+  assert.equal(profile.underlying, null)
+})
+
+test('ETF 返回跟踪标的指数 PE，个股不填充 underlying', () => {
+  const etf = {
+    id: 'CN:sh510300',
+    code: '510300',
+    name: '沪深300ETF华泰柏瑞',
+    market: 'ETF',
+    tencentSymbol: 'sh510300',
+    eastmoneySecId: '1.510300',
+    yahooSymbol: '510300.SS',
+    currency: 'CNY',
+  }
+  const profile = parseCompanyProfile(etf, {
+    etfUnderlying: {
+      name: '沪深300',
+      code: '000300',
+      tencentSymbol: 'sh000300',
+      peTtm: 13.49,
+      price: 4043.23,
+    },
+  })
+  assert.equal(profile.underlying?.name, '沪深300')
+  assert.equal(profile.underlying?.code, '000300')
+  assert.equal(profile.underlying?.peTtm, 13.49)
+  assert.equal(profile.underlying?.price, 4043.23)
+  assert.equal(profile.fundamentals, null)
+
+  const unmapped = parseCompanyProfile(
+    { ...etf, code: '588170', name: '科创半导体ETF华夏' },
+    {},
+  )
+  assert.equal(unmapped.underlying, null)
 })

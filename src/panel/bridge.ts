@@ -632,6 +632,7 @@ export async function callWorker<T>(method: string, input?: Record<string, unkno
           listingDate: null,
         },
         fundamentals: null,
+        underlying: null,
         news: [],
         updatedAt: Date.now(),
         sources: { profile: null, fundamentals: null, news: [] },

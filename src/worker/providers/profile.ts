@@ -1,3 +1,4 @@
+import { resolveEtfTrackingIndex } from '../../shared/catalog.ts'
 import type { Instrument, MarketType } from '../../shared/types.ts'
 
 const FETCH_TIMEOUT_MS = 8000
@@ -66,6 +67,14 @@ export interface CompanyProfileSources {
  * 本地公司资料结果。金额字段统一为源站报告货币的基础单位（元/美元/港元）。
  * 财务字段不可得时为 null，新闻按时间倒序且最多 6 条。
  */
+export interface EtfUnderlying {
+  name: string
+  code: string
+  tencentSymbol?: string
+  peTtm: number | null
+  price: number | null
+}
+
 export interface CompanyProfile {
   id: string
   code: string
@@ -74,6 +83,8 @@ export interface CompanyProfile {
   currency: string
   profile: CompanyProfileDetails
   fundamentals: CompanyFundamentals | null
+  /** ETF 跟踪标的指数估值；非 ETF 或未映射宽基时为 null。与 shared/types.ts 保持一致。 */
+  underlying: EtfUnderlying | null
   news: CompanyNewsItem[]
   updatedAt: number
   sources: CompanyProfileSources
@@ -94,6 +105,8 @@ interface CompanyProfileRawData {
     totalShares?: number | null
   }
   quotePrice?: number | null
+  /** ETF 标的指数的腾讯行情估值（PE 取 [39]，与指数行情同一口径）。 */
+  etfUnderlying?: EtfUnderlying | null
   fetchedAt?: number
 }
 
@@ -787,6 +800,8 @@ export function parseCompanyProfile(
     currency: instrument.currency,
     profile: details,
     fundamentals: hasFundamentals(fundamentals) ? fundamentals : null,
+    underlying:
+      instrument.market === 'ETF' && raw.etfUnderlying ? raw.etfUnderlying : null,
     news,
     updatedAt:
       typeof raw.fetchedAt === 'number' && Number.isFinite(raw.fetchedAt)
@@ -1065,6 +1080,9 @@ export async function fetchCompanyProfile(
             )
           : Promise.resolve(null)
 
+  const trackingIndex =
+    instrument.market === 'ETF' ? resolveEtfTrackingIndex(instrument) : null
+
   const [
     eastmoneyProfile,
     eastmoneyFundamentals,
@@ -1072,6 +1090,7 @@ export async function fetchCompanyProfile(
     nasdaqNews,
     nasdaqSummary,
     quoteValuation,
+    underlyingValuation,
   ] =
     await Promise.all([
       profileTask,
@@ -1080,6 +1099,7 @@ export async function fetchCompanyProfile(
       ticker ? fetchNasdaqNews(ticker) : Promise.resolve(null),
       ticker ? fetchNasdaqSummary(ticker) : Promise.resolve(null),
       fetchTencentValuation(instrument),
+      trackingIndex ? fetchTencentValuation(trackingIndex) : Promise.resolve(undefined),
     ])
 
   if (instrument.market === 'US') {
@@ -1094,10 +1114,24 @@ export async function fetchCompanyProfile(
   raw.eastmoneyNews = eastmoneyNews
   raw.quoteValuation = quoteValuation
   raw.quotePrice = quoteValuation?.price ?? null
+  raw.etfUnderlying = trackingIndex
+    ? {
+        name: trackingIndex.name,
+        code: trackingIndex.code,
+        tencentSymbol: trackingIndex.tencentSymbol,
+        peTtm: underlyingValuation?.peTtm ?? null,
+        price: underlyingValuation?.price ?? null,
+      }
+    : null
   raw.fetchedAt = Date.now()
 
   const profile = parseCompanyProfile(instrument, raw)
-  if (profile.fundamentals || profile.profile.description || profile.news.length > 0) {
+  if (
+    profile.fundamentals ||
+    profile.underlying?.peTtm ||
+    profile.profile.description ||
+    profile.news.length > 0
+  ) {
     cache.set(instrument.id, { expiresAt: Date.now() + 10 * 60_000, value: profile })
   }
   return profile

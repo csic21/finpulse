@@ -241,6 +241,84 @@ export const GLOBAL_INSTRUMENTS: Instrument[] = [
   },
 ]
 
+/** 仅用于 ETF 标的解析的指数（腾讯行情 [39] 有 PE）；不在全球看板展示。 */
+function trackingIndex(
+  id: string,
+  code: string,
+  name: string,
+  tencentSymbol: string,
+  eastmoneySecId: string,
+  yahooSymbol: string,
+): Instrument {
+  return {
+    id,
+    code,
+    name,
+    market: 'INDEX',
+    tencentSymbol,
+    eastmoneySecId,
+    yahooSymbol,
+    currency: 'CNY',
+    region: 'APAC',
+  }
+}
+
+const ETF_TRACKING_INDEX_BY_ID: Record<string, Instrument> = {
+  'CN:sh000300': trackingIndex('CN:sh000300', '000300', '沪深300', 'sh000300', '1.000300', '000300.SS'),
+  'CN:sh000016': trackingIndex('CN:sh000016', '000016', '上证50', 'sh000016', '1.000016', '000016.SS'),
+  'CN:sh000905': trackingIndex('CN:sh000905', '000905', '中证500', 'sh000905', '1.000905', '000905.SS'),
+  'CN:sh000852': trackingIndex('CN:sh000852', '000852', '中证1000', 'sh000852', '1.000852', '000852.SS'),
+  'CN:sz399006': trackingIndex('CN:sz399006', '399006', '创业板指', 'sz399006', '0.399006', '399006.SZ'),
+  'CN:sz399673': trackingIndex('CN:sz399673', '399673', '创业板50', 'sz399673', '0.399673', '399673.SZ'),
+  'CN:sh000688': trackingIndex('CN:sh000688', '000688', '科创50', 'sh000688', '1.000688', '000688.SS'),
+  'CN:sh000685': trackingIndex('CN:sh000685', '000685', '科创芯片', 'sh000685', '1.000685', '000685.SS'),
+  'CN:sz399001': trackingIndex('CN:sz399001', '399001', '深证成指', 'sz399001', '0.399001', '399001.SZ'),
+  'CN:sh000001': trackingIndex('CN:sh000001', '000001', '上证指数', 'sh000001', '1.000001', '000001.SS'),
+}
+
+/** 已知宽基 ETF 代码 -> 跟踪指数 id。主题/商品 ETF 不臆测映射。 */
+const ETF_TRACKING_INDEX_BY_CODE: Record<string, string> = {
+  '510300': 'CN:sh000300',
+  '159919': 'CN:sh000300',
+  '510050': 'CN:sh000016',
+  '510500': 'CN:sh000905',
+  '512100': 'CN:sh000852',
+  '159915': 'CN:sz399006',
+  '159949': 'CN:sz399673',
+  '588000': 'CN:sh000688',
+}
+
+/** 名称关键词顺序敏感：先匹配更具体的「创业板50/上证50」，再匹配「创业板/上证指数」。 */
+const ETF_TRACKING_INDEX_BY_NAME: Array<[string, string]> = [
+  ['沪深300', 'CN:sh000300'],
+  ['上证50', 'CN:sh000016'],
+  ['中证500', 'CN:sh000905'],
+  ['中证1000', 'CN:sh000852'],
+  ['创业板50', 'CN:sz399673'],
+  ['科创50', 'CN:sh000688'],
+  ['科创芯片', 'CN:sh000685'],
+  ['深证成指', 'CN:sz399001'],
+  ['创业板', 'CN:sz399006'],
+  ['上证指数', 'CN:sh000001'],
+]
+
+/**
+ * 解析 ETF 的跟踪标的指数（宽基）。优先按 ETF 代码、其次按名称关键词。
+ * 未知主题/商品 ETF 返回 null，调用方不得把估值臆测填充到基金自身。
+ */
+export function resolveEtfTrackingIndex(instrument: Instrument): Instrument | null {
+  if (instrument.market !== 'ETF') return null
+  const code = instrument.code.replace(/\D/g, '')
+  const byCode = ETF_TRACKING_INDEX_BY_CODE[code]
+  if (byCode) return ETF_TRACKING_INDEX_BY_ID[byCode] ?? null
+  for (const [keyword, indexId] of ETF_TRACKING_INDEX_BY_NAME) {
+    if (instrument.name.includes(keyword)) {
+      return ETF_TRACKING_INDEX_BY_ID[indexId] ?? null
+    }
+  }
+  return null
+}
+
 /** 默认自选股（涵盖 A股 / 港股 / 美股 / 黄金 / 原油） */
 export const DEFAULT_WATCHLIST: Instrument[] = [
   {

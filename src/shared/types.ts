@@ -216,6 +216,17 @@ export interface CompanyProfile {
     netIncome: number | null
     totalEquity: number | null
   } | null
+  /**
+   * ETF 的跟踪标的指数估值（仅宽基 ETF 映射到已知指数时有值）。
+   * ETF 本身没有上市公司财务报表，PE 取标的指数口径（腾讯行情），非基金自身 PE。
+   */
+  underlying?: {
+    name: string
+    code: string
+    tencentSymbol?: string
+    peTtm: number | null
+    price: number | null
+  } | null
   news: Array<{
     title: string
     summary: string | null
